@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: banking-management-system
+    runtime: docker
+    plan: starter
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    disk:
+      name: banking-sqlite-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: PORT
+        value: "8080"
+      - key: ConnectionStrings__BankingDatabase
+        value: "Data Source=/data/banking-management.db;Cache=Shared;Foreign Keys=True"
+      - key: DataProtection__KeysPath
+        value: /data/keys
+      - key: Backups__Directory
+        value: /data/backups
+      - key: Seed__Enabled
+        value: "true"
+      - key: Seed__AdminEmail
+        sync: false
+      - key: Seed__AdminPassword
+        sync: false
+      - key: Seed__AdminFullName
+        value: System Administrator
