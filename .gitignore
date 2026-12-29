@@ -1,20 +1,49 @@
 # Build output
 bin/
 obj/
+out/
+publish/
 
-# Local SQLite data and backups
+# Local SQLite databases, WAL journals, and backups
 *.db
 *.db-shm
 *.db-wal
 *.sqlite
 *.sqlite3
+App_Data/
+data/
+backups/
 
-# IDE files
+# Secrets, certificates, and environment files
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+appsettings.*.local.json
+*.pfx
+*.pem
+*.key
+dataprotection-keys/
+
+# Test results and coverage
+TestResults/
+coverage/
+*.trx
+
+# Logs
+*.log
+logs/
+
+# IDEs and editors
 .vs/
 .vscode/
 .idea/
-
-# Local configuration and secrets
-appsettings.Local.json
 *.user
 *.suo
+*.userosscache
+*.sln.docstates
+
+# OS generated files
+.DS_Store
+Thumbs.db
+desktop.ini
