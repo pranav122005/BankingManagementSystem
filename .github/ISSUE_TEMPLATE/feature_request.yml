@@ -1,0 +1,22 @@
+name: Feature request
+description: Propose a new banking, reporting, API, or infrastructure improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or need
+      description: What operational gap or task does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: accounting
+    attributes:
+      label: Accounting / RBAC impact
+      description: Specify any GL journal entries, role checks, or migrations needed.
