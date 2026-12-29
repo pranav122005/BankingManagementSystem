@@ -14,3 +14,63 @@
 /* Cooperative operations suite */
 .suite-nav{display:flex;gap:7px;overflow:auto;padding:4px 1px 14px;margin-bottom:15px;scrollbar-width:thin}.suite-nav a{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;padding:9px 12px;border:1px solid #eee7f4;border-radius:10px;background:#fff;color:#766b82;text-decoration:none;font-size:9px;font-weight:700;white-space:nowrap}.suite-nav a i{font-size:12px;color:#9361c0}.suite-nav a.active{background:#7540a8;border-color:#7540a8;color:white;box-shadow:0 5px 16px rgba(117,64,168,.16)}.suite-nav a.active i{color:#fff}.suite-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:15px}.suite-metric{padding:15px;display:grid;grid-template-columns:34px 1fr;align-items:center;column-gap:10px}.suite-metric .panel-icon{grid-row:span 3}.suite-metric small{font-size:9px;color:#91869b}.suite-metric strong{font:800 21px Manrope;color:#392b49;margin:3px 0}.suite-metric em{font-style:normal;color:#a79cad;font-size:8px}.suite-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.suite-tile{padding:17px;display:flex;flex-direction:column;gap:9px;text-decoration:none;color:#40334c;transition:transform .15s,border-color .15s}.suite-tile:hover{transform:translateY(-2px);border-color:#cbb4df}.suite-tile strong{font:700 12px Manrope}.suite-tile small{font-size:8px;color:#9a8ea3}.suite-tile small i{color:#8b50ba}.suite-content-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.suite-balance{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid #f0eaf4;color:#867a90;font-size:10px}.suite-balance strong{color:#4e3a60;font:800 12px Manrope}.suite-balance.balance-highlight{margin-top:8px;padding:13px 10px;background:#f7f2fb;border-radius:9px;color:#67418a}.suite-balance.balance-highlight strong{color:#7139a9}.suite-metric .panel-icon{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;background:#f2eafa;color:#824db4}.check-field{display:flex;align-items:center;gap:8px;color:#6e6179;font-size:9px}.check-field input{width:15px;height:15px;accent-color:#824bb2}.muted-copy{font-size:10px;line-height:1.7;color:#8b8093;margin:8px 0 18px}.passbook-head{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;background:#faf7fc;border:1px solid #eee7f3;border-radius:10px;padding:15px;margin:14px 0}.passbook-head div{display:flex;flex-direction:column;gap:5px}.passbook-head small{font-size:8px;color:#9b90a3}.passbook-head strong{font:700 11px Manrope;color:#4b3a5a}.print-panel{min-height:400px}.suite-grid .panel{min-height:112px}@media(max-width:1050px){.suite-metrics,.suite-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:700px){.suite-content-grid{grid-template-columns:1fr}.suite-metrics,.suite-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.passbook-head{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:420px){.suite-metrics,.suite-grid{grid-template-columns:1fr}}
 @media print{.sidebar,.topbar,.footer,.suite-nav,.page-heading .heading-actions,.no-print,button,.button{display:none!important}.main-area{margin:0!important}.page-content{padding:0!important}.panel{box-shadow:none!important;border:0!important}.print-panel{width:100%}.passbook-head{border:1px solid #ccc;background:#fff}}
+
+
+/* === Accessibility, UI Fixes & Responsive Hardening === */
+.button-danger {
+    background: #c62828;
+    color: #fff;
+    border: 1px solid #b71c1c;
+}
+.button-danger:hover {
+    background: #b71c1c;
+}
+.heading-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+}
+:focus-visible {
+    outline: 2px solid #6b46c1 !important;
+    outline-offset: 2px;
+}
+.check-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-direction: row;
+}
+.check-field input[type="checkbox"] {
+    width: 18px !important;
+    height: 18px !important;
+    margin: 0;
+    flex-shrink: 0;
+}
+.notice[role="alert"] {
+    border-left-width: 4px;
+}
+.cert-panel {
+    max-width: 980px;
+    margin: 24px auto;
+    padding: 42px;
+    border: 8px double #7c5bd6;
+    background: linear-gradient(135deg, #fff 0%, #fbf9ff 100%);
+}
+/* Improved contrast for muted labels and table headers */
+.eyebrow, .nav-label, .table-subtext, .muted-change, th {
+    color: #5e5470;
+}
+.table-scroll table th {
+    font-size: 11px;
+}
+.table-scroll table td {
+    font-size: 13px;
+}
+.status-pill, .state-pill {
+    font-size: 11px;
+}
+.form-grid label {
+    font-size: 12px;
+}
+.form-hint, .footer {
+    font-size: 11px;
+}
