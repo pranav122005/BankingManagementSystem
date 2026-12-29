@@ -1,0 +1,62 @@
+@{
+    var section = ViewData["Section"]?.ToString() ?? "";
+    var accountName = User.Identity?.Name ?? "Staff member";
+    var nameParts = accountName.Split(new[] { '@', '.', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+    var initials = nameParts.Length == 0 ? "ST" : string.Concat(nameParts.Take(2).Select(x => x.Substring(0, 1))).ToUpperInvariant();
+    var searchTerm = Context.Request.Query["Search"].ToString();
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] · Banking Management System</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+<div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+        <a class="brand" asp-page="/Index"><span class="brand-mark"><i class="bi bi-flower3"></i></span><span><strong>Banking</strong><small>MANAGEMENT SYSTEM</small></span></a>
+        <div class="nav-label">MAIN MENU</div>
+        <nav class="main-nav">
+            <a class="nav-link @(section == "Dashboard" ? "active" : "")" asp-page="/Index"><i class="bi bi-grid-1x2"></i><span>Dashboard</span></a>
+            <a class="nav-link @(section == "Members" ? "active" : "")" asp-page="/Modules" asp-route-module="Members"><i class="bi bi-people"></i><span>Members</span></a>
+            <a class="nav-link @(section == "Accounts" ? "active" : "")" asp-page="/Modules" asp-route-module="Accounts"><i class="bi bi-wallet2"></i><span>Accounts</span></a>
+            <a class="nav-link @(section == "Share Management" ? "active" : "")" asp-page="/Modules" asp-route-module="Share Management"><i class="bi bi-pie-chart"></i><span>Share management</span></a>
+            <a class="nav-link @(section == "Deposits" ? "active" : "")" asp-page="/Modules" asp-route-module="Deposits"><i class="bi bi-safe2"></i><span>Deposits</span></a>
+            <a class="nav-link @(section == "Loans" ? "active" : "")" asp-page="/Modules" asp-route-module="Loans"><i class="bi bi-cash-stack"></i><span>Loans</span></a>
+            <div class="nav-label nav-label-spaced">OPERATIONS</div>
+            <a class="nav-link @(section == "Transactions" ? "active" : "")" asp-page="/Modules" asp-route-module="Transactions"><i class="bi bi-arrow-left-right"></i><span>Transactions</span></a>
+            <a class="nav-link @(section == "Cashbook & Ledger" ? "active" : "")" asp-page="/Modules" asp-route-module="Cashbook & Ledger"><i class="bi bi-journal-text"></i><span>Cashbook &amp; ledger</span></a>
+            <a class="nav-link @(section == "Standing Instructions" ? "active" : "")" asp-page="/Modules" asp-route-module="Standing Instructions"><i class="bi bi-calendar2-check"></i><span>Standing instructions</span></a>
+            <a class="nav-link @(section == "Reports & MIS" ? "active" : "")" asp-page="/Modules" asp-route-module="Reports & MIS"><i class="bi bi-file-earmark-bar-graph"></i><span>Reports &amp; MIS</span></a>
+            <a class="nav-link @(section == "Suite" ? "active" : "")" asp-page="/Suite"><i class="bi bi-grid-3x3-gap"></i><span>Complete banking suite</span></a>
+            <div class="nav-label nav-label-spaced">SYSTEM</div>
+            <a class="nav-link @(section == "Administration" ? "active" : "")" asp-page="/Modules" asp-route-module="Administration"><i class="bi bi-gear"></i><span>Administration</span></a>
+        </nav>
+        <div class="sidebar-bottom">
+            <div class="support-card"><span class="support-icon"><i class="bi bi-shield-check"></i></span><strong>Operational safety</strong><p>Use staff accounts, review the audit trail and back up the SQLite database regularly.</p><a asp-page="/Modules" asp-route-module="Administration">View audit trail <i class="bi bi-arrow-up-right"></i></a></div>
+            <div class="user-mini"><div class="avatar">@initials</div><div class="user-label"><strong>@accountName</strong><small>@(User.IsInRole("Admin") ? "System administrator" : User.IsInRole("Manager") ? "Bank manager" : User.IsInRole("Auditor") ? "Auditor" : "Bank staff")</small></div><form method="post" asp-page="/Logout"><button type="submit" class="logout-button" title="Sign out"><i class="bi bi-box-arrow-right"></i></button></form></div>
+        </div>
+    </aside>
+    <main class="main-area">
+        <header class="topbar">
+            <button class="icon-button menu-toggle" id="menuToggle" aria-label="Toggle navigation"><i class="bi bi-list"></i></button>
+            <form class="search-box" method="get" asp-page="/Modules"><i class="bi bi-search"></i><input type="hidden" name="Module" value="Members" /><input type="search" name="Search" value="@searchTerm" placeholder="Search members by name or number..." aria-label="Search members" /><button type="submit" class="search-submit"><kbd>Enter</kbd></button></form>
+            <div class="top-actions"><span class="demo-pill"><i></i> Local SQLite</span><a class="icon-button notification-button" asp-page="/Modules" asp-route-module="Loans" aria-label="Pending loan approvals"><i class="bi bi-bell"></i></a><div class="top-avatar">@initials</div></div>
+        </header>
+        <section class="page-content">@RenderBody()</section>
+        <footer class="footer"><span>© @DateTime.Now.Year Banking Management System</span><span>Local database · Role-based access · Audit logging</span></footer>
+    </main>
+</div>
+<script src="~/js/site.js" asp-append-version="true"></script>
+<script>
+    (() => { const type = document.getElementById('transactionType'); const target = document.getElementById('destinationField'); if (type && target) { const sync = () => target.classList.toggle('field-hidden', type.value !== 'Transfer'); type.addEventListener('change', sync); sync(); } })();
+</script>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

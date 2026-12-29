@@ -1,0 +1,49 @@
+@page "{id:int}"
+@model ShareCertificateModel
+@{
+    ViewData["Title"] = "Share Certificate";
+    ViewData["Section"] = "Suite";
+}
+<section class="panel print-panel" style="max-width:980px;margin:24px auto;padding:42px;border:8px double #7c5bd6;background:linear-gradient(135deg,#fff 0%,#fbf9ff 100%);">
+    <div class="panel-heading no-print">
+        <div><div class="eyebrow">COOPERATIVE BANK · SHARE REGISTER</div><h1>Share certificate</h1><p>Review the details, then print this certificate for signature and seal.</p></div>
+        <button class="button button-primary" onclick="window.print()"><i class="bi bi-printer"></i> Print certificate</button>
+    </div>
+    @if (Model.Certificate is null || Model.Member is null || Model.ShareClass is null)
+    {
+        <div class="notice notice-error">Certificate details could not be loaded.</div>
+    }
+    else
+    {
+        <div style="text-align:center;padding:14px 10px 20px;border-bottom:1px solid #d8cafa;">
+            <div style="font-size:12px;letter-spacing:.22em;color:#7657c9;font-weight:700;">BANKING MANAGEMENT SYSTEM</div>
+            <h1 style="font-family:Georgia,serif;font-size:38px;margin:14px 0 4px;color:#30204f;">Share Certificate</h1>
+            <p style="color:#66577e;margin:0;">Certificate of membership shareholding</p>
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:22px 0;color:#4a3b64;">
+            <div><small style="display:block;color:#7c6c96;">CERTIFICATE NUMBER</small><strong>@Model.Certificate.CertificateNumber</strong></div>
+            <div><small style="display:block;color:#7c6c96;">DATE OF ISSUE</small><strong>@Model.Certificate.IssuedAt.ToLocalTime().ToString("dd MMMM yyyy")</strong></div>
+            <div><small style="display:block;color:#7c6c96;">STATUS</small><strong>@Model.Certificate.Status</strong></div>
+        </div>
+        <div style="text-align:center;margin:42px 18px;font-family:Georgia,serif;font-size:20px;line-height:1.8;color:#35244f;">
+            This is to certify that <strong>@Model.Member.FullName</strong>, Member No. <strong>@Model.Member.MemberNumber</strong>, is recorded in the share register as holding
+            <div style="font-size:34px;color:#7048c7;font-weight:bold;margin:18px 0;">@Model.Certificate.Units.ToString("N2") @Model.ShareClass.Name Share Units</div>
+            of face value <strong>₹@Model.ShareClass.FaceValue.ToString("N2")</strong> each, subject to the society's registered bye-laws, applicable law and the official share register.
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:70px;text-align:center;color:#4b3a68;">
+            <div style="border-top:1px solid #8e7db1;padding-top:10px;">Member signature</div>
+            <div style="border-top:1px solid #8e7db1;padding-top:10px;">Authorized signatory</div>
+            <div style="border-top:1px solid #8e7db1;padding-top:10px;">Society seal</div>
+        </div>
+        <p style="text-align:center;font-size:11px;color:#7c718b;margin-top:28px;">Computer-generated register extract. Validity requires verification against the approved statutory register, authorized signatures and society seal.</p>
+    }
+    <div class="heading-actions no-print" style="margin-top:24px;"><a class="button button-light" asp-page="/Suite" asp-route-area="Shares">Back to shares</a></div>
+</section>
+<style>
+@@media print {
+    body { background:#fff !important; }
+    .sidebar,.topbar,.no-print,header,nav { display:none !important; }
+    main,.main-content,.app-main { margin:0 !important;padding:0 !important;width:100% !important; }
+    .print-panel { max-width:none !important;margin:0 !important;box-shadow:none !important;border:8px double #7c5bd6 !important;min-height:90vh; }
+}
+</style>

@@ -1,0 +1,151 @@
+@page
+@model ModulesModel
+@{
+    ViewData["Title"] = Model.Module;
+    ViewData["Section"] = Model.Module;
+}
+<div class="page-heading">
+    <div><div class="eyebrow">BANKING OPERATIONS</div><h1>@Model.Module</h1><p>Manage live records in your Banking Management System.</p></div>
+    @if (Model.Module is "Transactions" or "Deposits") { <a class="button button-light" asp-page-handler="ExportTransactions"><i class="bi bi-download"></i> Export CSV</a> }
+</div>
+@if (TempData["Success"] is string success) { <div class="notice notice-success"><i class="bi bi-check-circle"></i> @success</div> }
+@if (TempData["Error"] is string error) { <div class="notice notice-error"><i class="bi bi-exclamation-circle"></i> @error</div> }
+
+@if (Model.Module == "Members")
+{
+    @if (User.IsInRole("Teller") || User.IsInRole("Manager") || User.IsInRole("Admin"))
+    {
+    <section class="panel form-panel">
+        <div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-person-plus"></i></span><h2>Register a member</h2></div><p>Create a new cooperative member profile</p></div></div>
+        <form method="post" asp-page-handler="CreateMember" class="form-grid">
+            <label>Full name<input asp-for="MemberFullName" required maxlength="120" placeholder="Member's full name" /></label>
+            <label>Phone number<input asp-for="MemberPhone" maxlength="20" placeholder="10-digit phone number" /></label>
+            <label>Email address<input asp-for="MemberEmail" type="email" maxlength="160" placeholder="name@example.com" /></label>
+            <label>Identity number<input asp-for="MemberIdentityNumber" maxlength="30" placeholder="Optional identity reference" /></label>
+            <label class="span-2">Address<input asp-for="MemberAddress" maxlength="250" placeholder="Residential address" /></label>
+            <div class="form-actions"><button class="button button-primary" type="submit"><i class="bi bi-plus-lg"></i> Register member</button></div>
+        </form>
+    </section>
+    }
+    <section class="panel data-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-people"></i></span><h2>Member directory</h2></div><p>@Model.Members.Count records · member profiles and contact details</p></div><span class="count-chip">@Model.Members.Count members</span></div>
+        <div class="table-scroll"><table><thead><tr><th>MEMBER NUMBER</th><th>MEMBER</th><th>PHONE / EMAIL</th><th>JOINED</th><th>STATUS</th><th>EDIT</th></tr></thead><tbody>
+        @if (Model.Members.Count == 0) { <tr><td colspan="6" class="empty-cell">No members registered yet. Use the form above to add your first member.</td></tr> }
+        @foreach (var member in Model.Members)
+        {
+            <tr><td class="ref">@member.MemberNumber</td><td><div class="member-cell"><span class="table-avatar">@member.FullName[0]</span><span>@member.FullName</span></div></td><td>@(member.Phone ?? "—")<small class="table-subtext">@(member.Email ?? "No email")</small></td><td>@member.JoinedAt.ToLocalTime().ToString("dd MMM yyyy")</td><td><span class="state-pill @(member.Status == "Active" ? "state-good" : "state-muted")">@member.Status</span></td><td>@if (User.IsInRole("Manager") || User.IsInRole("Admin")) { <details class="row-edit"><summary><i class="bi bi-pencil-square"></i> Edit</summary><form method="post" asp-page-handler="UpdateMember" class="edit-form"><input type="hidden" name="MemberId" value="@member.Id" /><label>Full name<input name="MemberFullName" value="@member.FullName" required /></label><label>Phone<input name="MemberPhone" value="@member.Phone" /></label><label>Email<input name="MemberEmail" value="@member.Email" /></label><label>Address<input name="MemberAddress" value="@member.Address" /></label><label>Status<select name="MemberStatus"><option selected="@(member.Status == "Active")">Active</option><option selected="@(member.Status == "Inactive")">Inactive</option></select></label><button class="button button-primary button-small" type="submit">Save changes</button></form></details> } else { <span class="muted-change">—</span> }</td></tr>
+        }
+        </tbody></table></div>
+    </section>
+}
+else if (Model.Module == "Accounts")
+{
+    @if (User.IsInRole("Teller") || User.IsInRole("Manager") || User.IsInRole("Admin"))
+    {
+    <section class="panel form-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-wallet2"></i></span><h2>Open a bank account</h2></div><p>Every account is linked to an active member</p></div></div>
+        <form method="post" asp-page-handler="CreateAccount" class="form-grid compact-form">
+            <label class="span-2">Member<select asp-for="AccountMemberId" asp-items="Model.MemberOptions" required><option value="">Select a member</option></select></label>
+            <label>Account type<select asp-for="AccountType"><option>Savings</option><option>Current</option><option>Recurring Deposit</option><option>Fixed Deposit</option></select></label>
+            <div class="form-actions align-end"><button class="button button-primary" type="submit"><i class="bi bi-plus-lg"></i> Open account</button></div>
+        </form>
+    </section>
+    }
+    <section class="panel data-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-credit-card"></i></span><h2>Account register</h2></div><p>Live balances and account status</p></div><span class="count-chip">@Model.Accounts.Count accounts</span></div>
+        <div class="table-scroll"><table><thead><tr><th>ACCOUNT NUMBER</th><th>MEMBER</th><th>TYPE</th><th>OPENED</th><th>BALANCE</th><th>STATUS / ACTION</th></tr></thead><tbody>
+        @if (Model.Accounts.Count == 0) { <tr><td colspan="6" class="empty-cell">No accounts yet. Register a member first, then open an account.</td></tr> }
+        @foreach (var account in Model.Accounts) { <tr><td class="ref">@account.AccountNumber</td><td>@account.Member?.FullName<small class="table-subtext">@account.Member?.MemberNumber</small></td><td>@account.AccountType</td><td>@account.OpenedAt.ToLocalTime().ToString("dd MMM yyyy")</td><td class="amount">₹@account.Balance.ToString("N2")</td><td><span class="state-pill @(account.Status == "Active" ? "state-good" : "state-muted")">@account.Status</span>@if (User.IsInRole("Manager") || User.IsInRole("Admin")) { <form method="post" asp-page-handler="SetAccountStatus" class="inline-form"><input type="hidden" name="AccountId" value="@account.Id" /><select name="AccountStatus"><option value="Active">Active</option><option value="Frozen">Freeze</option><option value="Closed">Close</option></select><button class="icon-action" title="Update status"><i class="bi bi-check2"></i></button></form> } </td></tr> }
+        </tbody></table></div>
+    </section>
+}
+else if (Model.Module is "Transactions" or "Deposits")
+{
+    @if (User.IsInRole("Teller") || User.IsInRole("Manager") || User.IsInRole("Admin"))
+    {
+    <section class="panel form-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-arrow-left-right"></i></span><h2>Post a transaction</h2></div><p>Posts immediately to account balances and the account ledger</p></div></div>
+        <form method="post" asp-page-handler="PostTransaction" class="form-grid">
+            <label>Transaction type<select asp-for="TransactionType" id="transactionType"><option>Deposit</option><option>Withdrawal</option><option>Transfer</option></select></label>
+            <label>Amount (₹)<input asp-for="Amount" type="number" min="0.01" step="0.01" required placeholder="0.00" /></label>
+            <label>Source account<select asp-for="SourceAccountId" asp-items="Model.AccountOptions" required><option value="">Select account</option></select></label>
+            <label id="destinationField">Destination account<select asp-for="DestinationAccountId" asp-items="Model.AccountOptions"><option value="">Select destination</option></select></label>
+            <label class="span-2">Description<input asp-for="Description" maxlength="300" placeholder="Reason / narration for this transaction" /></label>
+            <div class="form-actions"><button class="button button-primary" type="submit"><i class="bi bi-shield-check"></i> Post transaction</button><span class="form-hint"><i class="bi bi-info-circle"></i> Posted transactions cannot be edited or deleted. Verify all details before posting.</span></div>
+        </form>
+    </section>
+    }
+    <section class="panel data-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-clock-history"></i></span><h2>Transaction register</h2></div><p>Most recent 150 posted transactions</p></div><a class="button button-light button-small" asp-page-handler="ExportTransactions"><i class="bi bi-download"></i> Export CSV</a></div>
+        <div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>DATE</th><th>TYPE</th><th>MEMBER</th><th>ACCOUNT ROUTE</th><th>AMOUNT</th><th>POSTED BY</th><th>ACTION</th></tr></thead><tbody>
+        @if (Model.Transactions.Count == 0) { <tr><td colspan="8" class="empty-cell">No transactions posted yet. Use the form above to post the first one.</td></tr> }
+        @foreach (var tx in Model.Transactions) { <tr><td class="ref">@tx.Reference</td><td>@tx.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td><td><span class="status-pill">@tx.Type</span></td><td>@tx.Member?.FullName</td><td class="route-cell">@(tx.FromAccount?.AccountNumber ?? "Cash / Bank") <i class="bi bi-arrow-right"></i> @(tx.ToAccount?.AccountNumber ?? "Cash / Bank")</td><td class="amount">₹@tx.Amount.ToString("N2")</td><td>@tx.PostedBy<br/><a class="text-link" asp-page="/Receipt" asp-route-id="@tx.Id">Print receipt</a></td><td>@if ((User.IsInRole("Manager") || User.IsInRole("Admin")) && !tx.IsReversed && tx.Type is not ("Loan Disbursement" or "Loan Repayment" or "Reversal")) { <details class="row-edit"><summary>Reverse</summary><form method="post" asp-page-handler="ReverseTransaction" class="edit-form"><input type="hidden" name="transactionId" value="@tx.Id" /><label>Reason for reversal<input name="ReversalReason" maxlength="250" required placeholder="Explain the correction" /></label><button class="button button-small button-primary" type="submit">Confirm reversal</button></form></details> } else if (tx.IsReversed) { <span class="state-pill state-muted">Reversed</span> } else { <span class="muted-change">—</span> }</td></tr> }
+        </tbody></table></div>
+    </section>
+}
+else if (Model.Module == "Share Management")
+{
+    <div class="overview-strip metric-strip"><div><span class="overview-icon violet"><i class="bi bi-pie-chart"></i></span><span><small>Outstanding share units</small><strong>@Model.ShareUnitsOutstanding.ToString("N2")</strong><em class="muted-change">Net units issued</em></span></div><div><span class="overview-icon lavender"><i class="bi bi-currency-rupee"></i></span><span><small>Net share capital</small><strong>₹@Model.ShareCapital.ToString("N2")</strong><em class="muted-change">Net purchases less redemptions</em></span></div></div>
+    @if (User.IsInRole("Teller") || User.IsInRole("Manager") || User.IsInRole("Admin"))
+    {
+    <section class="panel form-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-pie-chart"></i></span><h2>Record share transaction</h2></div><p>Purchase or redeem member share units</p></div></div>
+        <form method="post" asp-page-handler="RecordShare" class="form-grid"><label>Member<select asp-for="ShareMemberId" asp-items="Model.MemberOptions" required><option value="">Select member</option></select></label><label>Transaction<select asp-for="ShareType"><option>Purchase</option><option>Redemption</option></select></label><label>Units<input asp-for="ShareUnits" type="number" min="0.01" step="0.01" required /></label><label>Price per unit (₹)<input asp-for="ShareUnitPrice" type="number" min="0.01" step="0.01" required /></label><div class="form-actions"><button class="button button-primary" type="submit"><i class="bi bi-check2"></i> Record shares</button></div></form>
+    </section>
+    }
+    <section class="panel data-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-list-ul"></i></span><h2>Share register</h2></div><p>All purchase and redemption entries</p></div></div><div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>MEMBER</th><th>DATE</th><th>TYPE</th><th>UNITS</th><th>UNIT PRICE</th><th>VALUE</th></tr></thead><tbody>@if (Model.ShareTransactions.Count == 0) { <tr><td colspan="7" class="empty-cell">No share transactions recorded yet.</td></tr> } @foreach (var share in Model.ShareTransactions) { <tr><td class="ref">@share.Reference</td><td>@share.Member?.FullName</td><td>@share.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</td><td><span class="status-pill">@share.Type</span></td><td>@share.Units.ToString("N2")</td><td>₹@share.UnitPrice.ToString("N2")</td><td class="amount">₹@share.Amount.ToString("N2")</td></tr> }</tbody></table></div></section>
+}
+else if (Model.Module == "Loans")
+{
+    @if (User.IsInRole("Teller") || User.IsInRole("Manager") || User.IsInRole("Admin"))
+    {
+    <section class="panel form-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-cash-stack"></i></span><h2>New loan application</h2></div><p>Applications start as pending and require an approval decision</p></div></div>
+        <form method="post" asp-page-handler="ApplyLoan" class="form-grid"><label>Member<select asp-for="LoanMemberId" asp-items="Model.MemberOptions" required><option value="">Select member</option></select></label><label>Disbursement account<select asp-for="LoanAccountId" asp-items="Model.AccountOptions" required><option value="">Select account</option></select></label><label>Principal amount (₹)<input asp-for="LoanPrincipal" type="number" min="0.01" step="0.01" required /></label><label>Annual interest rate (%)<input asp-for="LoanInterestRate" type="number" min="0" max="100" step="0.01" required /></label><label>Term (months)<input asp-for="LoanTermMonths" type="number" min="1" max="360" required /></label><label>Purpose<input asp-for="LoanPurpose" maxlength="300" placeholder="Purpose of the loan" /></label><div class="form-actions"><button class="button button-primary" type="submit"><i class="bi bi-send"></i> Submit application</button></div></form>
+    </section>
+    }
+    <section class="panel data-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-file-earmark-text"></i></span><h2>Loan portfolio</h2></div><p>Review, approve, disburse and record principal repayments</p></div><span class="count-chip">@Model.Loans.Count loans</span></div>
+        <div class="table-scroll"><table><thead><tr><th>LOAN NUMBER</th><th>MEMBER</th><th>APPLIED</th><th>PRINCIPAL</th><th>OUTSTANDING</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>
+        @if (Model.Loans.Count == 0) { <tr><td colspan="7" class="empty-cell">No loan applications yet.</td></tr> }
+        @foreach (var loan in Model.Loans) { <tr><td class="ref">@loan.LoanNumber</td><td>@loan.Member?.FullName<small class="table-subtext">@loan.DisbursementAccount?.AccountNumber</small></td><td>@loan.AppliedAt.ToLocalTime().ToString("dd MMM yyyy")</td><td>₹@loan.Principal.ToString("N2")</td><td class="amount">₹@loan.OutstandingPrincipal.ToString("N2")</td><td><span class="state-pill @(loan.Status is "Approved" or "Disbursed" or "Completed" ? "state-good" : loan.Status == "Rejected" ? "state-muted" : "state-warn")">@loan.Status</span></td><td class="action-cell">
+            @if (loan.Status == "Pending" && (User.IsInRole("Manager") || User.IsInRole("Admin"))) { <form method="post" asp-page-handler="DecideLoan" class="inline-form"><input type="hidden" name="loanId" value="@loan.Id" /><input type="hidden" name="approve" value="true" /><button class="button button-small button-primary" type="submit">Approve</button></form><form method="post" asp-page-handler="DecideLoan" class="inline-form"><input type="hidden" name="loanId" value="@loan.Id" /><input type="hidden" name="approve" value="false" /><button class="button button-small button-light" type="submit">Reject</button></form> }
+            else if (loan.Status == "Approved" && (User.IsInRole("Manager") || User.IsInRole("Admin"))) { <form method="post" asp-page-handler="DisburseLoan" asp-route-loanId="@loan.Id"><button class="button button-small button-primary" type="submit">Disburse</button></form> }
+            else if (loan.Status == "Disbursed" && (User.IsInRole("Teller") || User.IsInRole("Manager") || User.IsInRole("Admin"))) { <details class="row-edit"><summary>Repay</summary><form method="post" asp-page-handler="RepayLoan" class="edit-form"><input type="hidden" name="LoanId" value="@loan.Id" /><label>Repayment account<select name="RepaymentAccountId" required><option value="">Select account</option>@foreach (var account in Model.Accounts.Where(x => x.MemberId == loan.MemberId && x.Status == "Active")) { <option value="@account.Id">@account.AccountNumber · ₹@account.Balance.ToString("N2")</option> }</select></label><label>Amount (₹)<input name="RepaymentAmount" type="number" min="0.01" max="@loan.OutstandingPrincipal.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" step="0.01" required /></label><button class="button button-small button-primary" type="submit">Post repayment</button></form></details> }
+            else { <span class="muted-change">—</span> }
+        </td></tr> }
+        </tbody></table></div>
+    </section>
+    <div class="notice notice-info"><i class="bi bi-info-circle"></i> The current loan workflow tracks principal and simple repayment totals. It does not calculate reducing-balance interest, amortization schedules, penalties or regulatory disclosures.</div>
+}
+else if (Model.Module == "Standing Instructions")
+{
+    @if (User.IsInRole("Manager") || User.IsInRole("Admin"))
+    {
+    <section class="panel form-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-calendar2-check"></i></span><h2>Create standing instruction</h2></div><p>Schedule recurring transfers between active accounts</p></div></div>
+        <form method="post" asp-page-handler="CreateStandingInstruction" class="form-grid"><label>From account<select asp-for="StandingSourceAccountId" asp-items="Model.AccountOptions" required><option value="">Select source</option></select></label><label>To account<select asp-for="StandingDestinationAccountId" asp-items="Model.AccountOptions" required><option value="">Select destination</option></select></label><label>Amount (₹)<input asp-for="StandingAmount" type="number" min="0.01" step="0.01" required /></label><label>Frequency<select asp-for="StandingFrequency"><option>Daily</option><option>Weekly</option><option>Monthly</option></select></label><label>First run date<input asp-for="StandingFirstRun" type="date" required /></label><div class="form-actions align-end"><button class="button button-primary" type="submit"><i class="bi bi-calendar-plus"></i> Schedule transfer</button></div></form>
+    </section>
+    }
+    <section class="panel data-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-arrow-repeat"></i></span><h2>Scheduled instructions</h2></div><p>Due instructions are checked automatically every minute while this application is running</p></div></div><div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>FROM → TO</th><th>AMOUNT</th><th>FREQUENCY</th><th>NEXT RUN</th><th>LAST RESULT</th><th>STATUS / ACTION</th></tr></thead><tbody>
+        @if (Model.Instructions.Count == 0) { <tr><td colspan="7" class="empty-cell">No standing instructions created yet.</td></tr> }
+        @foreach (var item in Model.Instructions) { <tr><td class="ref">@item.Reference</td><td>@item.FromAccount?.AccountNumber<small class="table-subtext">to @item.ToAccount?.AccountNumber</small></td><td class="amount">₹@item.Amount.ToString("N2")</td><td>@item.Frequency</td><td>@item.NextRunAt.ToLocalTime().ToString("dd MMM yyyy")</td><td class="table-subtext">@(item.LastResult ?? "Not run yet")</td><td><span class="state-pill @(item.IsActive ? "state-good" : "state-muted")">@(item.IsActive ? "Active" : "Paused")</span>@if (User.IsInRole("Manager") || User.IsInRole("Admin")) { <div class="action-cell"><form method="post" asp-page-handler="ToggleStandingInstruction" class="inline-form"><input type="hidden" name="StandingInstructionId" value="@item.Id" /><input type="hidden" name="StandingActive" value="@(!item.IsActive)" /><button class="button button-small button-light" type="submit">@(item.IsActive ? "Pause" : "Resume")</button></form><form method="post" asp-page-handler="RunStandingInstruction" asp-route-id="@item.Id" class="inline-form"><button class="button button-small button-primary" type="submit" disabled="@(!item.IsActive)">Run now</button></form></div> } </td></tr> }
+        </tbody></table></div></section>
+}
+else if (Model.Module == "Cashbook & Ledger")
+{
+    <div class="overview-strip metric-strip"><div><span class="overview-icon violet"><i class="bi bi-box-arrow-in-down"></i></span><span><small>Ledger debits</small><strong>₹@Model.TotalLedgerDebits.ToString("N2")</strong><em class="muted-change">Latest 250 entries</em></span></div><div><span class="overview-icon lavender"><i class="bi bi-box-arrow-up"></i></span><span><small>Ledger credits</small><strong>₹@Model.TotalLedgerCredits.ToString("N2")</strong><em class="muted-change">Latest 250 entries</em></span></div></div>
+    <section class="panel data-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-journal-text"></i></span><h2>Account ledger</h2></div><p>Account sub-ledger entries for posted operations</p></div><a class="button button-light button-small" asp-page-handler="ExportTransactions"><i class="bi bi-download"></i> Export transactions</a></div><div class="table-scroll"><table><thead><tr><th>DATE</th><th>TRANSACTION</th><th>ACCOUNT</th><th>MEMBER</th><th>NARRATION</th><th>DEBIT</th><th>CREDIT</th></tr></thead><tbody>
+        @if (Model.LedgerEntries.Count == 0) { <tr><td colspan="7" class="empty-cell">No ledger entries yet. Entries are generated automatically when transactions are posted.</td></tr> }
+        @foreach (var entry in Model.LedgerEntries) { <tr><td>@entry.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td><td class="ref">@entry.BankingTransaction?.Reference</td><td>@entry.Account?.AccountNumber</td><td>@entry.Account?.Member?.FullName</td><td>@entry.Narration</td><td class="debit">@(entry.Debit == 0 ? "—" : "₹" + entry.Debit.ToString("N2"))</td><td class="credit">@(entry.Credit == 0 ? "—" : "₹" + entry.Credit.ToString("N2"))</td></tr> }
+        </tbody></table></div></section>
+    <div class="notice notice-info"><i class="bi bi-info-circle"></i> This is an account sub-ledger for customer account movements. A complete general ledger, chart of accounts, trial balance and statutory financial statements are not included.</div>
+}
+else if (Model.Module == "Reports & MIS")
+{
+    <div class="overview-strip metric-strip"><div><span class="overview-icon violet"><i class="bi bi-people"></i></span><span><small>Registered members</small><strong>@Model.Members.Count</strong><em class="muted-change">Current member register</em></span></div><div><span class="overview-icon lavender"><i class="bi bi-wallet2"></i></span><span><small>Account balances</small><strong>₹@Model.Accounts.Sum(x => x.Balance).ToString("N2")</strong><em class="muted-change">All accounts</em></span></div><div><span class="overview-icon lilac"><i class="bi bi-arrow-left-right"></i></span><span><small>Transaction volume</small><strong>@Model.Transactions.Count</strong><em class="muted-change">Latest 500 rows</em></span></div><div><span class="overview-icon plum"><i class="bi bi-inbox"></i></span><span><small>Pending loans</small><strong>@Model.Loans.Count(x => x.Status == "Pending")</strong><em class="muted-change">Awaiting decision</em></span></div></div>
+    <section class="panel data-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-file-earmark-bar-graph"></i></span><h2>Transaction report</h2></div><p>Recent posted activity for management review</p></div><a class="button button-primary button-small" asp-page-handler="ExportTransactions"><i class="bi bi-file-earmark-spreadsheet"></i> Download CSV</a></div><div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>DATE</th><th>TYPE</th><th>MEMBER</th><th>AMOUNT</th><th>POSTED BY</th></tr></thead><tbody>@if (Model.Transactions.Count == 0) { <tr><td colspan="6" class="empty-cell">No transaction data available for this report.</td></tr> } @foreach (var tx in Model.Transactions) { <tr><td class="ref">@tx.Reference</td><td>@tx.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</td><td>@tx.Type</td><td>@tx.Member?.FullName</td><td class="amount">₹@tx.Amount.ToString("N2")</td><td>@tx.PostedBy</td></tr> }</tbody></table></div></section>
+}
+else if (Model.Module == "Administration")
+{
+    @if (User.IsInRole("Admin"))
+    {
+        <section class="panel form-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-person-gear"></i></span><h2>Create staff login</h2></div><p>Only administrators can create staff accounts</p></div></div>
+            <form method="post" asp-page-handler="CreateUser" class="form-grid"><label>Full name<input asp-for="NewUserFullName" required maxlength="100" /></label><label>Email address<input asp-for="NewUserEmail" type="email" required /></label><label>Temporary password<input asp-for="NewUserPassword" type="password" minlength="10" required /></label><label>Role<select asp-for="NewUserRole"><option>Manager</option><option>Teller</option><option>Auditor</option><option>Admin</option></select></label><div class="form-actions"><button class="button button-primary" type="submit"><i class="bi bi-person-plus"></i> Create staff login</button><span class="form-hint">Passwords require at least 10 characters, including upper/lowercase, a number and a symbol.</span></div></form>
+        </section>
+        <section class="panel data-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-people"></i></span><h2>Staff accounts</h2></div><p>Identity users registered in this system</p></div></div><div class="table-scroll"><table><thead><tr><th>NAME</th><th>EMAIL</th><th>STATUS</th><th>USER ID</th><th>ACTION</th></tr></thead><tbody>@foreach (var user in Model.Users) { <tr><td>@user.FullName</td><td>@user.Email</td><td><span class="state-pill @(user.IsEnabled ? "state-good" : "state-muted")">@(user.IsEnabled ? "Enabled" : "Disabled")</span></td><td class="ref">@user.Id</td><td><form method="post" asp-page-handler="ToggleUser" class="inline-form"><input type="hidden" name="userId" value="@user.Id" /><input type="hidden" name="enabled" value="@(!user.IsEnabled)" /><button class="button button-small button-light" type="submit" disabled="@(user.Id == User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value && user.IsEnabled)">@(user.IsEnabled ? "Disable" : "Enable")</button></form></td></tr> }</tbody></table></div></section>
+    }
+    else { <section class="panel module-placeholder"><span class="module-icon"><i class="bi bi-shield-lock"></i></span><h2>Administrator access only</h2><p>Your role does not have permission to create or manage staff accounts. Audit history is visible below.</p></section> }
+    <section class="panel data-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-shield-check"></i></span><h2>Audit trail</h2></div><p>Recent user and banking operations · latest 150 events</p></div></div><div class="table-scroll"><table><thead><tr><th>DATE &amp; TIME</th><th>ACTOR</th><th>ACTION</th><th>ENTITY</th><th>DETAILS</th></tr></thead><tbody>@if (Model.AuditLogs.Count == 0) { <tr><td colspan="5" class="empty-cell">No audit events recorded yet.</td></tr> } @foreach (var log in Model.AuditLogs) { <tr><td>@log.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm:ss tt")</td><td>@log.Actor</td><td><span class="status-pill">@log.Action</span></td><td>@log.Entity #@log.EntityId</td><td>@log.Details</td></tr> }</tbody></table></div></section>
+}

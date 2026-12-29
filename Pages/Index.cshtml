@@ -1,0 +1,54 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Dashboard";
+    ViewData["Section"] = "Dashboard";
+    var maxDay = Math.Max(1m, Model.Data.WeeklyValues.Max(x => x.Amount));
+}
+<div class="page-heading">
+    <div><div class="eyebrow">@DateTime.Now.ToString("dddd, dd MMMM yyyy").ToUpperInvariant()</div><h1>Banking overview</h1><p>Your cooperative's activity, accounts and daily operations — all in one place.</p></div>
+    <div class="heading-actions"><a class="button button-light" asp-page="/Index"><i class="bi bi-arrow-clockwise"></i> Refresh</a><a class="button button-primary" asp-page="/Modules" asp-route-module="Transactions"><i class="bi bi-plus-lg"></i> New transaction</a></div>
+</div>
+<div class="overview-strip">
+    <div><span class="overview-icon violet"><i class="bi bi-people"></i></span><span><small>Total members</small><strong>@Model.Data.Members.ToString("N0")</strong><em class="muted-change">Registered members</em></span></div>
+    <div><span class="overview-icon lavender"><i class="bi bi-wallet2"></i></span><span><small>Active accounts</small><strong>@Model.Data.ActiveAccounts.ToString("N0")</strong><em class="muted-change">Currently operational</em></span></div>
+    <div><span class="overview-icon lilac"><i class="bi bi-safe2"></i></span><span><small>Account balances</small><strong>₹@Model.Data.TotalDeposits.ToString("N2")</strong><em class="muted-change">Active account balances</em></span></div>
+    <div><span class="overview-icon plum"><i class="bi bi-cash-coin"></i></span><span><small>Loan principal outstanding</small><strong>₹@Model.Data.OutstandingLoans.ToString("N2")</strong><em class="muted-change">Disbursed loans only</em></span></div>
+</div>
+<div class="content-grid">
+    <section class="welcome-card">
+        <div class="welcome-top"><span class="live-tag"><i></i> YOUR BANKING WORKSPACE</span><span class="welcome-mark"><i class="bi bi-stars"></i></span></div>
+        <div class="welcome-copy"><span class="welcome-kicker">A clearer view of your cooperative</span><h2>Manage with<br /><em>confidence.</em></h2><p>Keep members, accounts, loans and transactions moving from one connected workspace.</p><a asp-page="/Modules" asp-route-module="Reports & MIS" class="welcome-link">Explore reports <i class="bi bi-arrow-up-right"></i></a></div>
+        <div class="welcome-orb orb-one"></div><div class="welcome-orb orb-two"></div><div class="welcome-lines"></div>
+    </section>
+    <section class="panel activity-panel">
+        <div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-graph-up"></i></span><h2>Transaction activity</h2></div><p>Posted transaction volume · last 7 days</p></div><span class="chart-chip">Live database</span></div>
+        <div class="chart-summary"><div><small>Total posted volume · 7 days</small><strong>₹@Model.Data.WeeklyValues.Sum(x => x.Amount).ToString("N2")</strong><span class="muted-change">@Model.Data.TotalTransactions.ToString("N0") transactions recorded all-time</span></div></div>
+        <div class="weekly-bars">
+            @foreach (var day in Model.Data.WeeklyValues)
+            {
+                var barHeight = day.Amount <= 0 ? 3 : (int)Math.Max(5, day.Amount / maxDay * 100);
+                <div class="weekly-bar-col"><div class="weekly-bar-value">@(day.Amount > 0 ? "₹" + day.Amount.ToString("N0") : "—")</div><div class="weekly-bar-track"><i style="height:@(barHeight)%"></i></div><small>@day.Day</small></div>
+            }
+        </div>
+        <div class="chart-legend"><span><i class="legend-dot deposits"></i> Posted transaction volume</span></div>
+    </section>
+</div>
+<div class="lower-grid">
+    <section class="panel transactions-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-arrow-left-right"></i></span><h2>Recent transactions</h2></div><p>Latest posted activity across all accounts</p></div><a class="text-link" asp-page="/Modules" asp-route-module="Transactions">View all <i class="bi bi-arrow-right"></i></a></div>
+        <div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>MEMBER</th><th>DESCRIPTION</th><th>DATE &amp; TIME</th><th>AMOUNT</th><th>TYPE</th></tr></thead><tbody>
+        @if (Model.Data.RecentTransactions.Count == 0) { <tr><td colspan="6" class="empty-cell">No transactions yet. Record a deposit, withdrawal or transfer to see activity here.</td></tr> }
+        @foreach (var tx in Model.Data.RecentTransactions) { <tr><td class="ref">@tx.Reference</td><td><div class="member-cell"><span class="table-avatar">@(tx.Member.Length > 0 ? tx.Member[0].ToString().ToUpperInvariant() : "B")</span>@tx.Member</div></td><td>@tx.Description</td><td class="time-cell">@tx.Time</td><td class="amount @(tx.Type == "Credit" ? "credit" : "debit")">₹@tx.Amount.ToString("N2")</td><td><span class="status-pill">@tx.Type</span></td></tr> }
+        </tbody></table></div>
+    </section>
+    <div class="right-stack">
+        <section class="panel portfolio-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-pie-chart"></i></span><h2>Operational snapshot</h2></div><p>Live counts from your database</p></div></div>
+            <div class="snapshot-list"><div><span><i class="bi bi-people"></i> Registered members</span><strong>@Model.Data.Members</strong></div><div><span><i class="bi bi-wallet2"></i> Active accounts</span><strong>@Model.Data.ActiveAccounts</strong></div><div><span><i class="bi bi-arrow-left-right"></i> Transactions posted</span><strong>@Model.Data.TotalTransactions</strong></div><div><span><i class="bi bi-hourglass-split"></i> Pending loan applications</span><strong>@Model.Data.PendingApprovals</strong></div></div>
+        </section>
+        <section class="panel pending-panel"><div class="panel-heading"><div><div class="panel-title-row"><span class="panel-icon"><i class="bi bi-inbox"></i></span><h2>Needs attention</h2></div><p>Items awaiting a decision</p></div><span class="pending-count">@Model.Data.PendingApprovals</span></div>
+            <div class="approval-item"><span class="approval-icon loan"><i class="bi bi-cash-coin"></i></span><span><strong>Loan applications</strong><small>@Model.Data.PendingApprovals pending review</small></span><a asp-page="/Modules" asp-route-module="Loans"><i class="bi bi-chevron-right"></i></a></div>
+            <a class="button button-light full-button" asp-page="/Modules" asp-route-module="Loans">Review loan applications <i class="bi bi-arrow-right"></i></a>
+        </section>
+    </div>
+</div>
+<div class="sample-note"><i class="bi bi-shield-check"></i> Dashboard figures are read from your local SQLite database. This starter is for development and demonstration, not regulated production banking.</div>

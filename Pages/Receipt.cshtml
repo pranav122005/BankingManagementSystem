@@ -1,0 +1,46 @@
+@page "{id:long}"
+@model ReceiptModel
+@{
+    ViewData["Title"] = "Transaction Receipt";
+    ViewData["Section"] = "Suite";
+    string Money(decimal value) => "₹" + value.ToString("N2");
+}
+<section class="panel print-panel receipt-panel">
+    <div class="panel-heading">
+        <div>
+            <div class="eyebrow">BANKING MANAGEMENT SYSTEM</div>
+            <h1>Transaction receipt</h1>
+            <p>Computer-generated receipt · Keep this reference for your records.</p>
+        </div>
+        <button class="button button-primary no-print" onclick="window.print()"><i class="bi bi-printer"></i> Print receipt</button>
+    </div>
+    @if (Model.Transaction is null)
+    {
+        <div class="notice notice-error">Transaction was not found.</div>
+    }
+    else
+    {
+        <div class="passbook-head">
+            <div><small>RECEIPT NUMBER</small><strong>@Model.Transaction.Reference</strong></div>
+            <div><small>DATE / TIME</small><strong>@Model.Transaction.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</strong></div>
+            <div><small>TRANSACTION TYPE</small><strong>@Model.Transaction.Type</strong></div>
+            <div><small>STATUS</small><strong>@Model.Transaction.Status</strong></div>
+        </div>
+        <div class="suite-balance balance-highlight"><span>Transaction amount</span><strong>@Money(Model.Transaction.Amount)</strong></div>
+        <div class="table-scroll">
+            <table>
+                <tbody>
+                    <tr><th>Member</th><td>@(Model.Transaction.Member?.FullName ?? "—")</td></tr>
+                    <tr><th>Member number</th><td>@(Model.Transaction.Member?.MemberNumber ?? "—")</td></tr>
+                    <tr><th>Debit / source account</th><td>@(Model.Transaction.FromAccount?.AccountNumber ?? "Cash / Bank")</td></tr>
+                    <tr><th>Credit / destination account</th><td>@(Model.Transaction.ToAccount?.AccountNumber ?? "Cash / Bank")</td></tr>
+                    <tr><th>Description</th><td>@Model.Transaction.Description</td></tr>
+                    <tr><th>Processed by</th><td>@Model.Transaction.PostedBy</td></tr>
+                    @if (Model.Transaction.IsReversed) { <tr><th>Reversal status</th><td>Reversed — refer to the transaction register for the reversal record.</td></tr> }
+                </tbody>
+            </table>
+        </div>
+        <p class="form-hint">This receipt confirms the application record. It is not a bank guarantee or proof of external settlement for queued payment instructions.</p>
+    }
+    <div class="heading-actions no-print"><a class="button button-light" asp-page="/Modules" asp-route-module="Transactions">Back to transactions</a></div>
+</section>
