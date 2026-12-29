@@ -15,7 +15,7 @@ public class CooperativeOperationsService(BankingDbContext db, AccountingService
         if (branchId.HasValue && !await db.Branches.AnyAsync(x => x.Id == branchId.Value && x.Status == "Active")) throw new InvalidOperationException("Select an active branch.");
         var profile = await db.MemberRegistryProfiles.FirstOrDefaultAsync(x => x.MemberId == memberId);
         if (profile is null) { profile = new MemberRegistryProfile { MemberId = memberId }; db.MemberRegistryProfiles.Add(profile); }
-        profile.Profession = profession.Trim(); profile.PinCode = pinCode.Trim(); profile.MemberCategory = category;
+        profile.Profession = (profession ?? string.Empty).Trim(); profile.PinCode = (pinCode ?? string.Empty).Trim(); profile.MemberCategory = category;
         profile.VoterEligible = voterEligible; profile.BranchId = branchId; profile.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
     }
@@ -25,9 +25,15 @@ public class CooperativeOperationsService(BankingDbContext db, AccountingService
         if (rate < 0 || rate > 30 || months < 0 || months > 1200) throw new InvalidOperationException("Check the interest rate and tenure.");
         var account = await db.BankAccounts.FindAsync(accountId) ?? throw new InvalidOperationException("Account not found.");
         var terms = await db.DepositTerms.FirstOrDefaultAsync(x => x.AccountId == accountId);
-        if (terms is null) { terms = new DepositTerms { AccountId = accountId }; db.DepositTerms.Add(terms); }
-        terms.AnnualInterestRate = rate; terms.TenureMonths = months; terms.StartDate = DateTime.UtcNow.Date;
-        terms.MaturityDate = months > 0 ? DateTime.UtcNow.Date.AddMonths(months) : null; terms.LastInterestDate = DateTime.UtcNow.Date;
+        var isNew = terms is null;
+        if (terms is null)
+        {
+            terms = new DepositTerms { AccountId = accountId, StartDate = DateTime.UtcNow.Date, LastInterestDate = DateTime.UtcNow.Date };
+            db.DepositTerms.Add(terms);
+        }
+        terms.AnnualInterestRate = rate; terms.TenureMonths = months;
+        if (isNew) { terms.StartDate = DateTime.UtcNow.Date; terms.LastInterestDate = DateTime.UtcNow.Date; }
+        terms.MaturityDate = months > 0 ? terms.StartDate.AddMonths(months) : null;
         terms.AutoRenew = autoRenew; terms.Compounding = "Daily accrual"; terms.Status = "Active";
         await db.SaveChangesAsync();
     }
@@ -71,10 +77,10 @@ public class CooperativeOperationsService(BankingDbContext db, AccountingService
         {
             if (!accountsById.TryGetValue(terms.AccountId, out var account)) continue;
             var today = DateTime.UtcNow.Date;
-            var accrualThrough = terms.MaturityDate.HasValue && terms.MaturityDate.Value.Date < today ? terms.MaturityDate.Value.Date : today;
-            var days = Math.Max(0, (accrualThrough - terms.LastInterestDate.Date).Days);
+            var days = DepositInterestCalculator.CalculateAccrualDays(terms.LastInterestDate, today, terms.MaturityDate);
             if (days == 0) continue;
-            var amount = decimal.Round(account.Balance * terms.AnnualInterestRate / 100m * days / 365m, 2, MidpointRounding.AwayFromZero);
+            var accrualThrough = terms.MaturityDate.HasValue && terms.MaturityDate.Value.Date < today ? terms.MaturityDate.Value.Date : today;
+            var amount = DepositInterestCalculator.CalculateSimpleInterest(account.Balance, terms.AnnualInterestRate, days);
             if (amount <= 0) { terms.LastInterestDate = accrualThrough; await db.SaveChangesAsync(); continue; }
             await using var scope = await db.Database.BeginTransactionAsync();
             account.Balance += amount; terms.LastInterestDate = accrualThrough;
@@ -95,20 +101,26 @@ public class CooperativeOperationsService(BankingDbContext db, AccountingService
     public async Task GenerateLoanScheduleAsync(int loanId)
     {
         var loan = await db.Loans.FirstOrDefaultAsync(x => x.Id == loanId) ?? throw new InvalidOperationException("Loan not found.");
-        if (loan.Status is not ("Approved" or "Disbursed")) throw new InvalidOperationException("Approve the loan before generating its schedule.");
+        if (loan.Status != "Disbursed") throw new InvalidOperationException("Disburse the loan before generating its EMI schedule.");
         if (await db.LoanInstallments.AnyAsync(x => x.LoanId == loanId)) throw new InvalidOperationException("An installment schedule already exists.");
-        if (loan.TermMonths < 1 || loan.TermMonths > 600 || loan.AnnualInterestRate < 0 || loan.AnnualInterestRate > 50) throw new InvalidOperationException("Invalid loan tenure or rate.");
-        var monthlyRate = (decimal)loan.AnnualInterestRate / 1200m;
-        var principal = loan.Principal;
-        var emi = monthlyRate == 0 ? principal / loan.TermMonths : principal * monthlyRate * (decimal)Math.Pow((double)(1 + monthlyRate), loan.TermMonths) / ((decimal)Math.Pow((double)(1 + monthlyRate), loan.TermMonths) - 1m);
-        var balance = principal; var date = DateTime.UtcNow.Date;
-        for (var n = 1; n <= loan.TermMonths; n++)
+        var outstanding = loan.OutstandingPrincipal;
+        if (outstanding <= 0) throw new InvalidOperationException("Loan has no remaining principal to schedule.");
+        if (loan.TermMonths < 1 || loan.TermMonths > LoanCalculator.MaxTermMonths || loan.AnnualInterestRate < 0 || loan.AnnualInterestRate > LoanCalculator.MaxAnnualInterestRate)
+            throw new InvalidOperationException("Invalid loan tenure or rate.");
+        var startDate = loan.DisbursedAt?.Date ?? DateTime.UtcNow.Date;
+        var rows = LoanCalculator.GenerateSchedule(outstanding, (decimal)loan.AnnualInterestRate, loan.TermMonths, startDate);
+        foreach (var row in rows)
         {
-            var interest = decimal.Round(balance * monthlyRate, 2, MidpointRounding.AwayFromZero);
-            var p = n == loan.TermMonths ? balance : Math.Min(balance, decimal.Round(emi - interest, 2, MidpointRounding.AwayFromZero));
-            var amount = p + interest;
-            db.LoanInstallments.Add(new LoanInstallment { LoanId = loanId, InstallmentNumber = n, DueDate = date.AddMonths(n), EmiAmount = amount, PrincipalDue = p, InterestDue = interest, Status = "Due" });
-            balance -= p;
+            db.LoanInstallments.Add(new LoanInstallment
+            {
+                LoanId = loanId,
+                InstallmentNumber = row.InstallmentNumber,
+                DueDate = row.DueDate,
+                EmiAmount = row.EmiAmount,
+                PrincipalDue = row.PrincipalDue,
+                InterestDue = row.InterestDue,
+                Status = "Due"
+            });
         }
         await db.SaveChangesAsync();
     }
@@ -233,26 +245,44 @@ public class CooperativeOperationsService(BankingDbContext db, AccountingService
         var employees = await db.Employees.Where(x => x.Status == "Active").ToListAsync();
         if (employees.Count == 0) throw new InvalidOperationException("Add active employees before processing payroll.");
         await using var scope = await db.Database.BeginTransactionAsync();
-        var gross = employees.Sum(x => x.BasicSalary + x.HouseRentAllowance + x.OtherAllowance);
-        var deductions = employees.Sum(x => x.ProvidentFund + x.ProfessionalTax);
-        var run = new PayrollRun { PeriodKey = period, ProcessedBy = actor, GrossTotal = gross, DeductionTotal = deductions, NetTotal = gross - deductions };
+        var periodStart = DateTime.Parse(period + "-01");
+        var periodEnd = periodStart.AddMonths(1).AddDays(-1);
+        var unpaidLeaves = await db.EmployeeLeaves.AsNoTracking()
+            .Where(x => x.LeaveType == "Unpaid" && x.Status == "Approved" && x.FromDate <= periodEnd && x.ToDate >= periodStart)
+            .ToListAsync();
+        var calculations = employees.Select(employee =>
+        {
+            var unpaidDays = unpaidLeaves.Where(x => x.EmployeeId == employee.Id).Sum(x =>
+            {
+                var overlapStart = x.FromDate.Date < periodStart ? periodStart : x.FromDate.Date;
+                var overlapEnd = x.ToDate.Date > periodEnd ? periodEnd : x.ToDate.Date;
+                return Math.Max(0, (overlapEnd - overlapStart).Days + 1);
+            });
+            return new { Employee = employee, Calc = PayrollCalculator.Calculate(employee.BasicSalary, employee.HouseRentAllowance, employee.OtherAllowance, employee.ProvidentFund, employee.ProfessionalTax, unpaidDays) };
+        }).ToList();
+        var gross = calculations.Sum(x => x.Calc.GrossPay);
+        var deductions = calculations.Sum(x => x.Calc.TotalDeductions);
+        var run = new PayrollRun { PeriodKey = period, ProcessedBy = actor, GrossTotal = gross, DeductionTotal = deductions, NetTotal = calculations.Sum(x => x.Calc.NetPay) };
         db.PayrollRuns.Add(run); await db.SaveChangesAsync();
-        foreach (var employee in employees)
-            db.Payslips.Add(new Payslip { PayrollRunId = run.Id, EmployeeId = employee.Id, GrossPay = employee.BasicSalary + employee.HouseRentAllowance + employee.OtherAllowance, Deductions = employee.ProvidentFund + employee.ProfessionalTax, NetPay = employee.BasicSalary + employee.HouseRentAllowance + employee.OtherAllowance - employee.ProvidentFund - employee.ProfessionalTax });
+        foreach (var item in calculations)
+            db.Payslips.Add(new Payslip { PayrollRunId = run.Id, EmployeeId = item.Employee.Id, GrossPay = item.Calc.GrossPay, Deductions = item.Calc.TotalDeductions, NetPay = item.Calc.NetPay });
         await db.SaveChangesAsync();
         if (gross > 0)
         {
             var payrollLines = new List<JournalLineInput>();
-            foreach (var group in employees.GroupBy(x => x.BranchId))
+            foreach (var group in calculations.GroupBy(x => x.Employee.BranchId))
             {
-                var branchGross = group.Sum(x => x.BasicSalary + x.HouseRentAllowance + x.OtherAllowance);
-                var branchDeductions = group.Sum(x => x.ProvidentFund + x.ProfessionalTax);
-                var branchNet = branchGross - branchDeductions;
-                if (branchGross > 0) payrollLines.Add(new("5000", branchGross, 0m, "Gross salary expense", group.Key));
-                if (branchDeductions > 0) payrollLines.Add(new("2040", 0m, branchDeductions, "Statutory and employee deductions payable", group.Key));
+                var branchGross = group.Sum(x => x.Calc.GrossPay);
+                var branchStatutory = group.Sum(x => x.Calc.StatutoryDeductions);
+                var branchUnpaid = group.Sum(x => x.Calc.UnpaidLeaveDeduction);
+                var branchNet = group.Sum(x => x.Calc.NetPay);
+                var effectiveExpense = branchGross - branchUnpaid;
+                if (effectiveExpense > 0) payrollLines.Add(new("5000", effectiveExpense, 0m, "Net-of-LOP salary expense", group.Key));
+                if (branchStatutory > 0) payrollLines.Add(new("2040", 0m, branchStatutory, "Statutory and employee deductions payable", group.Key));
                 if (branchNet > 0) payrollLines.Add(new("2020", 0m, branchNet, "Net salary payable", group.Key));
             }
-            await accounting.PostAsync("Payroll", run.Id, $"Payroll expense accrual for {period}", payrollLines, actor);
+            if (payrollLines.Count >= 2)
+                await accounting.PostAsync("Payroll", run.Id, $"Payroll expense accrual for {period}", payrollLines, actor);
         }
         await scope.CommitAsync(); return employees.Count;
     }
@@ -418,19 +448,27 @@ public class CooperativeOperationsService(BankingDbContext db, AccountingService
     public async Task RecordDailyCollectionAsync(int memberId, int accountId, int? agentId, decimal amount, string mode, string actor)
     {
         if (amount <= 0) throw new InvalidOperationException("Collection amount must be positive.");
-        if (mode is not ("Cash" or "UPI" or "Bank Transfer")) throw new InvalidOperationException("Choose Cash, UPI or Bank Transfer as the collection mode.");
+        var normalizedMode = mode switch
+        {
+            "UPI Reference" => "UPI",
+            "Device" => "Cash",
+            _ => mode
+        };
+        if (normalizedMode is not ("Cash" or "UPI" or "Bank Transfer")) throw new InvalidOperationException("Choose Cash, UPI, UPI Reference, Device or Bank Transfer as the collection mode.");
         if (agentId.HasValue && !await db.Employees.AnyAsync(x => x.Id == agentId.Value && x.Status == "Active")) throw new InvalidOperationException("Select an active collection agent.");
         var account = await db.BankAccounts.FirstOrDefaultAsync(x => x.Id == accountId && x.MemberId == memberId && x.Status == "Active") ?? throw new InvalidOperationException("Choose an active account belonging to this member.");
         await using var scope = await db.Database.BeginTransactionAsync();
         account.Balance += amount;
-        var txn = new BankingTransaction { Reference = Ref("COL"), Type = "Daily Collection", ToAccountId = accountId, MemberId = memberId, Amount = amount, Description = $"Daily collection ({mode})", PostedBy = actor };
+        var txn = new BankingTransaction { Reference = Ref("COL"), Type = "Daily Collection", ToAccountId = accountId, MemberId = memberId, Amount = amount, Description = $"Daily collection ({normalizedMode})", PostedBy = actor };
         db.BankingTransactions.Add(txn); await db.SaveChangesAsync();
         db.LedgerEntries.Add(new LedgerEntry { BankingTransactionId = txn.Id, AccountId = accountId, Credit = amount, Narration = txn.Description });
-        db.DailyCollections.Add(new DailyCollection { MemberId = memberId, AccountId = accountId, AgentEmployeeId = agentId, Amount = amount, CollectionMode = mode, ReceiptNumber = txn.Reference });
+        db.DailyCollections.Add(new DailyCollection { MemberId = memberId, AccountId = accountId, AgentEmployeeId = agentId, Amount = amount, CollectionMode = normalizedMode, ReceiptNumber = txn.Reference });
         var code = account.AccountType is "Fixed Deposit" or "Recurring Deposit" ? "2010" : "2000";
         var branchId = await BranchForMemberAsync(memberId);
+        var debitCode = normalizedMode is "UPI" or "Bank Transfer" ? "1010" : "1000";
+        var debitLabel = debitCode == "1010" ? "Field collection received in bank" : "Field collection cash received";
         await accounting.PostAsync("Daily Collection", txn.Id, txn.Description,
-            [new("1000", amount, 0m, "Field collection cash received", branchId), new(code, 0m, amount, "Member deposit", branchId)], actor, branchId);
+            [new(debitCode, amount, 0m, debitLabel, branchId), new(code, 0m, amount, "Member deposit", branchId)], actor, branchId);
         await db.SaveChangesAsync(); await scope.CommitAsync();
     }
 
@@ -458,7 +496,7 @@ public class CooperativeOperationsService(BankingDbContext db, AccountingService
         if (fundingAccountCode is not ("1000" or "1010")) throw new InvalidOperationException("Choose Cash in Hand or Bank Current Account as the funding source.");
         if (branchId.HasValue && !await db.Branches.AnyAsync(x => x.Id == branchId.Value && x.Status == "Active")) throw new InvalidOperationException("Select an active branch.");
         await using var scope = await db.Database.BeginTransactionAsync();
-        var holding = new InvestmentHolding { InvestmentNumber = Ref("INV"), InstrumentType = instrumentType.Trim(), InstitutionName = institution.Trim(), InstrumentReference = instrumentReference.Trim(), PrincipalAmount = principal, AnnualInterestRate = rate, StartDate = startDate.Date, LastInterestDate = startDate.Date, MaturityDate = maturityDate?.Date, FundingAccountCode = fundingAccountCode, BranchId = branchId };
+        var holding = new InvestmentHolding { InvestmentNumber = Ref("INV"), InstrumentType = (instrumentType ?? "Deposit").Trim(), InstitutionName = institution.Trim(), InstrumentReference = (instrumentReference ?? string.Empty).Trim(), PrincipalAmount = principal, AnnualInterestRate = rate, StartDate = startDate.Date, LastInterestDate = startDate.Date, MaturityDate = maturityDate?.Date, FundingAccountCode = fundingAccountCode, BranchId = branchId };
         db.Investments.Add(holding); await db.SaveChangesAsync();
         await accounting.PostAsync("Investment Placement", holding.Id, $"Investment placed with {holding.InstitutionName}", [new("1300", principal, 0m, "Investment principal recognised", branchId), new(fundingAccountCode, 0m, principal, "Cash / bank funds used", branchId)], actor, branchId, startDate);
         db.AuditLogs.Add(new AuditLog { Actor = actor, Action = "PLACE", Entity = "Investment", EntityId = holding.Id.ToString(), Details = $"Placed ₹{principal:N2} with {holding.InstitutionName}" });
@@ -517,8 +555,25 @@ public class CooperativeOperationsService(BankingDbContext db, AccountingService
     public async Task AddBranchAsync(string code, string name, string address, string? ifsc, bool headOffice)
     {
         if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException("Branch code and name are required.");
-        db.Branches.Add(new Branch { Code = code.Trim().ToUpperInvariant(), Name = name.Trim(), Address = address.Trim(), IfscCode = ifsc?.Trim().ToUpperInvariant(), IsHeadOffice = headOffice });
+        if (headOffice && await db.Branches.AnyAsync(x => x.IsHeadOffice && x.Status == "Active"))
+            throw new InvalidOperationException("An active Head Office branch already exists.");
+        db.Branches.Add(new Branch { Code = code.Trim().ToUpperInvariant(), Name = name.Trim(), Address = (address ?? string.Empty).Trim(), IfscCode = ifsc?.Trim().ToUpperInvariant(), IsHeadOffice = headOffice });
         await db.SaveChangesAsync();
+    }
+
+    public async Task PayAgentCommissionAsync(int commissionId, string fundingAccountCode, string actor)
+    {
+        if (fundingAccountCode is not ("1000" or "1010")) throw new InvalidOperationException("Choose Cash in Hand or Bank Current Account.");
+        await using var scope = await db.Database.BeginTransactionAsync();
+        var commission = await db.AgentCommissions.FirstOrDefaultAsync(x => x.Id == commissionId) ?? throw new InvalidOperationException("Commission record not found.");
+        if (commission.Status == "Paid") throw new InvalidOperationException("This commission has already been paid.");
+        if (commission.CommissionAmount <= 0) throw new InvalidOperationException("Commission amount must be positive.");
+        var employee = await db.Employees.FirstOrDefaultAsync(x => x.Id == commission.EmployeeId) ?? throw new InvalidOperationException("Agent employee record not found.");
+        commission.Status = "Paid";
+        await accounting.PostAsync("Agent Commission Payment", commission.Id, $"Agent commission payout for {commission.PeriodKey}",
+            [new("2050", commission.CommissionAmount, 0m, "Agent commission payable cleared", employee.BranchId), new(fundingAccountCode, 0m, commission.CommissionAmount, "Commission paid to agent", employee.BranchId)], actor, employee.BranchId);
+        db.AuditLogs.Add(new AuditLog { Actor = actor, Action = "PAY_COMMISSION", Entity = "AgentCommission", EntityId = commission.Id.ToString(), Details = $"Paid ₹{commission.CommissionAmount:N2} for {commission.PeriodKey}" });
+        await db.SaveChangesAsync(); await scope.CommitAsync();
     }
 
     public async Task TransferBetweenBranchesAsync(int from, int to, decimal amount, string actor)
