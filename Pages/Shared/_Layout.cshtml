@@ -14,7 +14,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" crossorigin="anonymous">
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
 <body>
@@ -54,9 +54,6 @@
     </main>
 </div>
 <script src="~/js/site.js" asp-append-version="true"></script>
-<script>
-    (() => { const type = document.getElementById('transactionType'); const target = document.getElementById('destinationField'); if (type && target) { const sync = () => target.classList.toggle('field-hidden', type.value !== 'Transfer'); type.addEventListener('change', sync); sync(); } })();
-</script>
 @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>
