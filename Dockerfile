@@ -15,7 +15,7 @@ RUN dotnet publish BankingManagementSystem.csproj \
     --no-restore \
     /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 WORKDIR /app
 
 # Create persistent directories for SQLite DB, backups, and Data Protection keys
