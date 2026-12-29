@@ -1,0 +1,25 @@
+services:
+  banking-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: banking-management-system:local
+    container_name: banking-management-system
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      PORT: "8080"
+      ConnectionStrings__BankingDatabase: "Data Source=/data/banking-management.db;Cache=Shared;Foreign Keys=True"
+      DataProtection__KeysPath: /data/keys
+      Backups__Directory: /data/backups
+      Seed__Enabled: "true"
+      Seed__AdminEmail: ${SEED_ADMIN_EMAIL:-admin@local.bank}
+      Seed__AdminPassword: ${SEED_ADMIN_PASSWORD:?Set SEED_ADMIN_PASSWORD in .env}
+      Seed__AdminFullName: System Administrator
+    volumes:
+      - banking_data:/data
+    restart: unless-stopped
+
+volumes:
+  banking_data:
