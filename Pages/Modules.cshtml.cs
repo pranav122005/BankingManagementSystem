@@ -31,6 +31,7 @@ public class ModulesModel(
     public List<SelectListItem> MemberOptions { get; private set; } = new();
     public List<SelectListItem> AccountOptions { get; private set; } = new();
     public List<string> Roles { get; private set; } = new();
+    public Dictionary<string, string> UserRolesMap { get; private set; } = new();
     public decimal TotalLedgerDebits { get; private set; }
     public decimal TotalLedgerCredits { get; private set; }
     public decimal ShareUnitsOutstanding { get; private set; }
@@ -265,20 +266,33 @@ public class ModulesModel(
 
     public async Task<IActionResult> OnGetExportTransactionsAsync()
     {
+        if (!HasRole("Admin", "Manager", "Auditor")) return Forbid();
+        Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
         var rows = await db.BankingTransactions.AsNoTracking().Include(x => x.Member).OrderByDescending(x => x.CreatedAt).ToListAsync();
         var csv = new StringBuilder("Reference,Date,Type,Member,Amount,Description,Status,PostedBy\r\n");
         foreach (var x in rows)
         {
-            var values = new[] { x.Reference, x.CreatedAt.ToString("O"), x.Type, x.Member?.FullName ?? "", x.Amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), x.Description, x.Status, x.PostedBy };
-            csv.AppendLine(string.Join(",", values.Select(Csv)));
+            csv.AppendLine(BankingManagementSystem.Infrastructure.CsvSanitizer.Row(
+                x.Reference,
+                x.CreatedAt.ToString("O"),
+                x.Type,
+                x.Member?.FullName ?? "",
+                x.Amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+                x.Description,
+                x.Status,
+                x.PostedBy));
         }
-        return File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv", $"bank-transactions-{DateTime.UtcNow:yyyyMMdd}.csv");
+        return File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv; charset=utf-8", $"bank-transactions-{DateTime.UtcNow:yyyyMMdd}.csv");
     }
 
     private async Task LoadDataAsync()
     {
         var memberQuery = db.Members.AsNoTracking().AsQueryable();
-        if (!string.IsNullOrWhiteSpace(Search)) memberQuery = memberQuery.Where(x => x.FullName.Contains(Search) || x.MemberNumber.Contains(Search) || (x.Phone != null && x.Phone.Contains(Search)));
+        if (!string.IsNullOrWhiteSpace(Search))
+        {
+            var term = Search.Trim().ToLower();
+            memberQuery = memberQuery.Where(x => x.FullName.ToLower().Contains(term) || x.MemberNumber.ToLower().Contains(term) || (x.Phone != null && x.Phone.Contains(term)));
+        }
         Members = await memberQuery.OrderByDescending(x => x.JoinedAt).ToListAsync();
         Accounts = await db.BankAccounts.AsNoTracking().Include(x => x.Member).OrderByDescending(x => x.OpenedAt).ToListAsync();
         MemberOptions = Members.Where(x => x.Status == "Active").Select(x => new SelectListItem($"{x.MemberNumber} · {x.FullName}", x.Id.ToString())).ToList();
@@ -305,8 +319,14 @@ public class ModulesModel(
             AuditLogs = await db.AuditLogs.AsNoTracking().OrderByDescending(x => x.CreatedAt).Take(150).ToListAsync();
             if (User.IsInRole("Admin"))
             {
-                Users = await userManager.Users.OrderBy(x => x.Email).ToListAsync();
-                Roles = await roleManager.Roles.Select(x => x.Name!).ToListAsync();
+                Users = await userManager.Users.AsNoTracking().OrderBy(x => x.Email).ToListAsync();
+                Roles = await roleManager.Roles.AsNoTracking().Select(x => x.Name!).ToListAsync();
+                UserRolesMap.Clear();
+                foreach (var u in Users)
+                {
+                    var assigned = await userManager.GetRolesAsync(u);
+                    UserRolesMap[u.Id] = assigned.Count == 0 ? "Unassigned" : string.Join(", ", assigned);
+                }
             }
         }
     }
