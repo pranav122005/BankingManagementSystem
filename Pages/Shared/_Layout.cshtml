@@ -37,6 +37,7 @@
             <a class="nav-link @(section == "Suite" ? "active" : "")" asp-page="/Suite"><i class="bi bi-grid-3x3-gap"></i><span>Complete banking suite</span></a>
             <div class="nav-label nav-label-spaced">SYSTEM</div>
             <a class="nav-link @(section == "Administration" ? "active" : "")" asp-page="/Modules" asp-route-module="Administration"><i class="bi bi-gear"></i><span>Administration</span></a>
+            <a class="nav-link" asp-page="/ChangePassword"><i class="bi bi-shield-lock"></i><span>Change password</span></a>
         </nav>
         <div class="sidebar-bottom">
             <div class="support-card"><span class="support-icon"><i class="bi bi-shield-check"></i></span><strong>Operational safety</strong><p>Use staff accounts, review the audit trail and back up the SQLite database regularly.</p><a asp-page="/Modules" asp-route-module="Administration">View audit trail <i class="bi bi-arrow-up-right"></i></a></div>
