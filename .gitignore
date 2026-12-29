@@ -1,0 +1,20 @@
+# Build output
+bin/
+obj/
+
+# Local SQLite data and backups
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# IDE files
+.vs/
+.vscode/
+.idea/
+
+# Local configuration and secrets
+appsettings.Local.json
+*.user
+*.suo
