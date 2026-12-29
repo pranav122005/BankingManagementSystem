@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a defect in banking operations, accounting, UI, or API
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior clearly.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Sign in as ...
+        2. Go to ...
+        3. Submit ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Module / Area
+      options:
+        - Members & Accounts
+        - Transactions & Reversals
+        - Deposits & Interest
+        - Loans & EMI
+        - Shares & Dividends
+        - Cheques & Passbook
+        - Payroll & Leave
+        - General Ledger & Reports
+        - API / Deployment
+        - Other
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
