@@ -436,6 +436,7 @@ public class SuiteModel(BankingDbContext db, CooperativeOperationsService ops, A
 
     public async Task<IActionResult> OnPostGenerateReportAsync()
     {
+        if (!CanApprove()) return Forbid();
         try
         {
             if (ReportLanguage is not ("English" or "Marathi")) throw new InvalidOperationException("Choose English or Marathi.");
@@ -484,6 +485,9 @@ public class SuiteModel(BankingDbContext db, CooperativeOperationsService ops, A
             await source.OpenAsync();
             await destination.OpenAsync();
             source.BackupDatabase(destination);
+            await destination.CloseAsync();
+            await source.CloseAsync();
+            SqliteConnection.ClearAllPools();
             TempData["Success"] = $"Database restored from {safeName}. Sign out and sign in again; verify balances and recent postings.";
         }
         catch (Exception e) when (e is IOException or SqliteException or InvalidOperationException)
@@ -495,6 +499,8 @@ public class SuiteModel(BankingDbContext db, CooperativeOperationsService ops, A
 
     public async Task<IActionResult> OnGetExportAsync(string reportType = "Transactions", string language = "English", string? period = null)
     {
+        if (!User.IsInRole("Admin") && !User.IsInRole("Manager") && !User.IsInRole("Auditor")) return Forbid();
+        Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
         var mr = language == "Marathi";
         string T(string en, string mrText) => mr ? mrText : en;
         var rows = new List<string[]>();
@@ -693,9 +699,9 @@ public class SuiteModel(BankingDbContext db, CooperativeOperationsService ops, A
             rows.Add([T("Reference", "संदर्भ"), T("Date", "दिनांक"), T("Type", "प्रकार"), T("Member", "सभासद"), T("Amount (INR)", "रक्कम (रु.)"), T("Description", "तपशील"), T("Posted by", "नोंद करणारे")]);
             rows.AddRange(tx.Select(x => new[] { x.Reference, x.CreatedAt.ToString("yyyy-MM-dd HH:mm"), x.Type, x.Member?.FullName ?? x.MemberId?.ToString() ?? "", x.Amount.ToString("0.00"), x.Description, x.PostedBy }));
         }
-        var csv = string.Join("\r\n", rows.Select(r => string.Join(",", r.Select(Csv))));
+        var csv = string.Join("\r\n", rows.Select(r => string.Join(",", r.Select(BankingManagementSystem.Infrastructure.CsvSanitizer.Escape))));
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
-        return File(bytes, "text/csv", $"{reportType.Replace(' ', '-')}-{DateTime.UtcNow:yyyyMMdd}.csv");
+        return File(bytes, "text/csv; charset=utf-8", $"{reportType.Replace(' ', '-')}-{DateTime.UtcNow:yyyyMMdd}.csv");
     }
 
     private async Task LoadAsync()
@@ -707,7 +713,7 @@ public class SuiteModel(BankingDbContext db, CooperativeOperationsService ops, A
         Employees = await db.Employees.AsNoTracking().OrderBy(x => x.EmployeeCode).ToListAsync();
         Loans = await db.Loans.AsNoTracking().Include(x => x.Member).OrderByDescending(x => x.AppliedAt).ToListAsync();
         ChartAccounts = await db.ChartOfAccounts.AsNoTracking().OrderBy(x => x.Code).ToListAsync();
-        Journals = await db.JournalEntries.AsNoTracking().OrderByDescending(x => x.PostingDate).Take(100).ToListAsync();
+        Journals = await db.JournalEntries.AsNoTracking().OrderByDescending(x => x.PostingDate).ThenByDescending(x => x.Id).Take(100).ToListAsync();
         JournalLines = await db.JournalLines.AsNoTracking().ToListAsync();
         ChequeBooks = await db.ChequeBooks.AsNoTracking().ToListAsync(); ChequeStops = await db.ChequeStopPayments.AsNoTracking().OrderByDescending(x => x.CreatedAt).ToListAsync();
         ChequePayments = await db.ChequePayments.AsNoTracking().OrderByDescending(x => x.PresentedAt).Take(200).ToListAsync();
@@ -724,7 +730,7 @@ public class SuiteModel(BankingDbContext db, CooperativeOperationsService ops, A
         Commissions = await db.AgentCommissions.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync();
         BranchTransfers = await db.InterBranchTransfers.AsNoTracking().OrderByDescending(x => x.CreatedAt).ToListAsync();
         ExternalPayments = await db.ExternalPaymentInstructions.AsNoTracking().OrderByDescending(x => x.CreatedAt).Take(100).ToListAsync();
-        Installments = await db.LoanInstallments.AsNoTracking().OrderBy(x => x.DueDate).Take(200).ToListAsync();
+        Installments = await db.LoanInstallments.AsNoTracking().OrderBy(x => x.DueDate).ThenBy(x => x.InstallmentNumber).Take(200).ToListAsync();
         Devices = await db.BankCollectionDevices.AsNoTracking().ToListAsync();
         DepositProfiles = await db.DepositTerms.AsNoTracking().ToListAsync(); InterestPostings = await db.AccountInterestPostings.AsNoTracking().OrderByDescending(x => x.PostedAt).Take(100).ToListAsync();
         ReportRuns = await db.ReportRuns.AsNoTracking().OrderByDescending(x => x.GeneratedAt).Take(100).ToListAsync();
