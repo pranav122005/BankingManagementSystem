@@ -161,13 +161,13 @@ public class BankingService(BankingDbContext db, AccountingService accounting)
 
         if (debitAccount is not null)
         {
-            if (debitAccount.Status == "Closed") throw new InvalidOperationException("A closed account cannot be debited for a reversal.");
+            EnsureAccountCanTransact(debitAccount);
             if (debitAccount.Balance < original.Amount) throw new InvalidOperationException("The destination account does not have enough available balance to reverse this transaction.");
             debitAccount.Balance -= original.Amount;
         }
         if (creditAccount is not null)
         {
-            if (creditAccount.Status == "Closed") throw new InvalidOperationException("A closed account cannot receive a reversal.");
+            EnsureAccountCanTransact(creditAccount);
             creditAccount.Balance += original.Amount;
         }
 
@@ -184,9 +184,10 @@ public class BankingService(BankingDbContext db, AccountingService accounting)
             db.LedgerEntries.Add(new LedgerEntry { BankingTransactionId = reversal.Id, AccountId = debitAccount.Id, Debit = original.Amount, Narration = reversal.Description });
         if (creditAccount is not null)
             db.LedgerEntries.Add(new LedgerEntry { BankingTransactionId = reversal.Id, AccountId = creditAccount.Id, Credit = original.Amount, Narration = reversal.Description });
-        var originalJournal = await db.JournalEntries.FirstOrDefaultAsync(x => x.SourceId == original.Id && x.Status == "Posted");
+        var originalJournal = await db.JournalEntries.FirstOrDefaultAsync(x => x.SourceType == original.Type && x.SourceId == original.Id && x.Status == "Posted");
         if (originalJournal is not null)
         {
+            originalJournal.Status = "Reversed";
             var originalLines = await (from line in db.JournalLines join chart in db.ChartOfAccounts on line.ChartOfAccountId equals chart.Id where line.JournalEntryId == originalJournal.Id select new { chart.Code, line.Debit, line.Credit, line.Narration, line.BranchId }).ToListAsync();
             await accounting.PostAsync("Reversal", reversal.Id, reversal.Description,
                 originalLines.Select(x => new JournalLineInput(x.Code, x.Credit, x.Debit, "Reversal: " + x.Narration, x.BranchId)), actor);
@@ -231,8 +232,8 @@ public class BankingService(BankingDbContext db, AccountingService accounting)
     public async Task<Loan> ApplyForLoanAsync(int memberId, int accountId, decimal principal, double rate, int termMonths, string purpose, string actor)
     {
         ValidateAmount(principal);
-        if (rate < 0 || rate > 100) throw new InvalidOperationException("Annual interest rate must be between 0 and 100.");
-        if (termMonths < 1 || termMonths > 360) throw new InvalidOperationException("Loan term must be between 1 and 360 months.");
+        if (rate < 0 || rate > LoanCalculator.MaxAnnualInterestRate) throw new InvalidOperationException($"Annual interest rate must be between 0 and {LoanCalculator.MaxAnnualInterestRate}.");
+        if (termMonths < 1 || termMonths > LoanCalculator.MaxTermMonths) throw new InvalidOperationException($"Loan term must be between 1 and {LoanCalculator.MaxTermMonths} months.");
         var account = await db.BankAccounts.Include(x => x.Member).FirstOrDefaultAsync(x => x.Id == accountId)
             ?? throw new InvalidOperationException("Choose a valid disbursement account.");
         if (account.MemberId != memberId) throw new InvalidOperationException("The disbursement account must belong to the selected member.");
@@ -322,10 +323,13 @@ public class BankingService(BankingDbContext db, AccountingService accounting)
         var from = await db.BankAccounts.Include(x => x.Member).FirstOrDefaultAsync(x => x.Id == fromId) ?? throw new InvalidOperationException("Source account was not found.");
         var to = await db.BankAccounts.Include(x => x.Member).FirstOrDefaultAsync(x => x.Id == toId) ?? throw new InvalidOperationException("Destination account was not found.");
         EnsureAccountCanTransact(from); EnsureAccountCanTransact(to);
+        var firstRunUtc = firstRun.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(firstRun, DateTimeKind.Utc) : firstRun.ToUniversalTime();
+        if (firstRunUtc < DateTime.UtcNow.Date.AddDays(-1))
+            throw new InvalidOperationException("First run date cannot be in the past.");
         var instruction = new StandingInstruction
         {
             Reference = NewReference("SI"), FromAccountId = fromId, ToAccountId = toId,
-            Amount = amount, Frequency = frequency, NextRunAt = firstRun.ToUniversalTime(), CreatedBy = actor
+            Amount = amount, Frequency = frequency, NextRunAt = firstRunUtc, CreatedBy = actor
         };
         db.StandingInstructions.Add(instruction); await db.SaveChangesAsync();
         await AuditAsync(actor, "CREATE", "StandingInstruction", instruction.Id.ToString(), $"Created {frequency.ToLowerInvariant()} transfer {instruction.Reference}");
@@ -361,6 +365,12 @@ public class BankingService(BankingDbContext db, AccountingService accounting)
         db.LedgerEntries.AddRange(
             new LedgerEntry { BankingTransactionId = entry.Id, AccountId = from.Id, Debit = instruction.Amount, Narration = entry.Description },
             new LedgerEntry { BankingTransactionId = entry.Id, AccountId = to.Id, Credit = instruction.Amount, Narration = entry.Description });
+        var fromCode = from.AccountType is "Fixed Deposit" or "Recurring Deposit" ? "2010" : "2000";
+        var toCode = to.AccountType is "Fixed Deposit" or "Recurring Deposit" ? "2010" : "2000";
+        var fromBranchId = await BranchForMemberAsync(from.MemberId);
+        var toBranchId = await BranchForMemberAsync(to.MemberId);
+        await accounting.PostAsync("Standing Transfer", entry.Id, entry.Description,
+            [new(fromCode, instruction.Amount, 0m, "Standing transfer from member deposit liability", fromBranchId), new(toCode, 0m, instruction.Amount, "Standing transfer to member deposit liability", toBranchId)], actor);
         instruction.LastRunAt = now; instruction.NextRunAt = NextOccurrence(instruction.NextRunAt, instruction.Frequency, now);
         instruction.LastResult = $"Successful · {entry.Reference}";
         AddAudit(actor, "RUN", "StandingInstruction", instruction.Id.ToString(), $"Executed {instruction.Reference} for {instruction.Amount:C}");
@@ -369,7 +379,14 @@ public class BankingService(BankingDbContext db, AccountingService accounting)
 
     public async Task<int> ProcessDueStandingInstructionsAsync(CancellationToken cancellationToken)
     {
-        var dueIds = await db.StandingInstructions.AsNoTracking().Where(x => x.IsActive && x.NextRunAt <= DateTime.UtcNow).Select(x => x.Id).Take(50).ToListAsync(cancellationToken);
+        var now = DateTime.UtcNow;
+        var dueIds = await db.StandingInstructions.AsNoTracking()
+            .Where(x => x.IsActive && x.NextRunAt <= now)
+            .OrderBy(x => x.NextRunAt)
+            .ThenBy(x => x.Id)
+            .Select(x => x.Id)
+            .Take(50)
+            .ToListAsync(cancellationToken);
         var completed = 0;
         foreach (var id in dueIds)
         {
@@ -380,8 +397,19 @@ public class BankingService(BankingDbContext db, AccountingService accounting)
                 if (instruction is not null)
                 {
                     instruction.LastRunAt = DateTime.UtcNow;
-                    instruction.NextRunAt = NextOccurrence(instruction.NextRunAt, instruction.Frequency, DateTime.UtcNow);
+                    if (!ex.Message.Contains("insufficient", StringComparison.OrdinalIgnoreCase))
+                        instruction.NextRunAt = NextOccurrence(instruction.NextRunAt, instruction.Frequency, DateTime.UtcNow);
                     instruction.LastResult = ex.Message;
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                var instruction = await db.StandingInstructions.FindAsync(new object[] { id }, cancellationToken);
+                if (instruction is not null)
+                {
+                    instruction.LastRunAt = DateTime.UtcNow;
+                    instruction.LastResult = "Processing error; will retry.";
                     await db.SaveChangesAsync(cancellationToken);
                 }
             }
