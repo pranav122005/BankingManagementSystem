@@ -1,8 +1,12 @@
-using Microsoft.Extensions.DependencyInjection;
 using BankingManagementSystem.Data;
+using BankingManagementSystem.Infrastructure;
 using BankingManagementSystem.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace BankingManagementSystem.Services;
 
@@ -12,14 +16,20 @@ public static class DatabaseInitializer
     {
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<BankingDbContext>();
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DatabaseInitializer");
+        var env = scope.ServiceProvider.GetRequiredService<IHostEnvironment>();
+        var seedOptions = scope.ServiceProvider.GetRequiredService<IOptions<SeedOptions>>().Value;
+
         await db.Database.EnsureCreatedAsync();
         await EnsureExtendedSchemaAsync(db);
         await scope.ServiceProvider.GetRequiredService<AccountingService>().EnsureChartAsync();
+
         if (!await db.Branches.AnyAsync())
         {
             db.Branches.Add(new Branch { Code = "HO-001", Name = "Head Office", Address = "Main Office", IsHeadOffice = true });
             await db.SaveChangesAsync();
         }
+
         // Convert legacy member deposits, outstanding loans and share capital into an opening control journal once.
         if (!await db.JournalEntries.AnyAsync())
         {
@@ -28,7 +38,7 @@ public static class DatabaseInitializer
             var savings = depositAccounts.Where(x => x.AccountType is not ("Fixed Deposit" or "Recurring Deposit")).Sum(x => x.Balance);
             var loanRows = await db.Loans.AsNoTracking().Where(x => x.Status == "Disbursed" || x.Status == "Completed").ToListAsync();
             var loans = loanRows.Sum(x => x.Principal - x.AmountRepaid);
-                        var shareRows = await db.ShareTransactions.AsNoTracking().ToListAsync();
+            var shareRows = await db.ShareTransactions.AsNoTracking().ToListAsync();
             var shareCapital = shareRows.Sum(x => x.Type is "Purchase" or "Transfer In" ? x.Amount : -x.Amount);
             var debits = loans;
             var credits = savings + deposits + shareCapital;
@@ -45,17 +55,44 @@ public static class DatabaseInitializer
         }
 
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-        foreach (var role in new[] { "Admin", "Manager", "Teller", "Auditor" })
-            if (!await roleManager.RoleExistsAsync(role)) await roleManager.CreateAsync(new IdentityRole(role));
+        foreach (var role in new[]
+                 {
+                     AuthorizationPolicies.RoleAdmin,
+                     AuthorizationPolicies.RoleManager,
+                     AuthorizationPolicies.RoleTeller,
+                     AuthorizationPolicies.RoleAuditor
+                 })
+        {
+            if (!await roleManager.RoleExistsAsync(role))
+                await roleManager.CreateAsync(new IdentityRole(role));
+        }
+
+        if (!seedOptions.Enabled)
+        {
+            logger.LogInformation("Initial account seeding is disabled (Seed:Enabled=false).");
+            return;
+        }
 
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        await EnsureUserAsync(userManager, "admin@local.bank", "Admin@12345", "System Administrator", "Admin");
-        await EnsureUserAsync(userManager, "teller@local.bank", "Teller@12345", "Bank Teller", "Teller");
+
+        if (!string.IsNullOrWhiteSpace(seedOptions.AdminEmail) && !string.IsNullOrWhiteSpace(seedOptions.AdminPassword))
+        {
+            await EnsureUserAsync(userManager, seedOptions.AdminEmail, seedOptions.AdminPassword, seedOptions.AdminFullName, AuthorizationPolicies.RoleAdmin);
+        }
+        else if (env.IsDevelopment())
+        {
+            logger.LogWarning("Seed:AdminPassword is not set. Skipping automatic admin creation; configure Seed__AdminEmail and Seed__AdminPassword via environment variables or dotnet user-secrets.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(seedOptions.TellerEmail) && !string.IsNullOrWhiteSpace(seedOptions.TellerPassword))
+        {
+            await EnsureUserAsync(userManager, seedOptions.TellerEmail, seedOptions.TellerPassword, seedOptions.TellerFullName, AuthorizationPolicies.RoleTeller);
+        }
     }
 
     private static async Task EnsureExtendedSchemaAsync(BankingDbContext db)
     {
-        // Additive SQLite DDL keeps existing members/accounts/transactions intact when upgrading from the starter.
+        // Additive SQLite DDL keeps existing members/accounts/transactions intact when upgrading.
         var ddl = new[]
         {
             "CREATE TABLE IF NOT EXISTS Branches (Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, Code TEXT NOT NULL, Name TEXT NOT NULL, Address TEXT NOT NULL, Phone TEXT NULL, IfscCode TEXT NULL, IsHeadOffice INTEGER NOT NULL, Status TEXT NOT NULL)",
@@ -88,15 +125,42 @@ public static class DatabaseInitializer
             "CREATE TABLE IF NOT EXISTS ShareTransfers (Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, FromMemberId INTEGER NOT NULL, ToMemberId INTEGER NOT NULL, Units INTEGER NOT NULL, Status TEXT NOT NULL, RequestedBy TEXT NOT NULL, ReviewedBy TEXT NULL, RequestedAt TEXT NOT NULL, ReviewedAt TEXT NULL, FOREIGN KEY(FromMemberId) REFERENCES Members(Id) ON DELETE RESTRICT, FOREIGN KEY(ToMemberId) REFERENCES Members(Id) ON DELETE RESTRICT)",
             "CREATE TABLE IF NOT EXISTS ChequePayments (Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, AccountId INTEGER NOT NULL, ChequeNumber TEXT NOT NULL, PayeeName TEXT NOT NULL, Amount INTEGER NOT NULL, Reference TEXT NOT NULL, Status TEXT NOT NULL, ProcessedBy TEXT NOT NULL, PresentedAt TEXT NOT NULL, FOREIGN KEY(AccountId) REFERENCES BankAccounts(Id) ON DELETE RESTRICT)",
             "CREATE TABLE IF NOT EXISTS InvestmentHoldings (Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, InvestmentNumber TEXT NOT NULL, InstrumentType TEXT NOT NULL, InstitutionName TEXT NOT NULL, InstrumentReference TEXT NOT NULL, PrincipalAmount INTEGER NOT NULL, AnnualInterestRate INTEGER NOT NULL, StartDate TEXT NOT NULL, MaturityDate TEXT NULL, LastInterestDate TEXT NOT NULL, InterestAccrued INTEGER NOT NULL, FundingAccountCode TEXT NOT NULL, BranchId INTEGER NULL, Status TEXT NOT NULL, CreatedAt TEXT NOT NULL, FOREIGN KEY(BranchId) REFERENCES Branches(Id) ON DELETE RESTRICT)",
+            // Unique constraints
             "CREATE UNIQUE INDEX IF NOT EXISTS IX_ShareCertificates_CertificateNumber ON ShareCertificates(CertificateNumber)",
-            "CREATE UNIQUE INDEX IF NOT EXISTS IX_Branches_Code ON Branches(Code)", "CREATE UNIQUE INDEX IF NOT EXISTS IX_ChartOfAccounts_Code ON ChartOfAccounts(Code)",
-            "CREATE UNIQUE INDEX IF NOT EXISTS IX_JournalEntries_Reference ON JournalEntries(Reference)", "CREATE UNIQUE INDEX IF NOT EXISTS IX_MemberRegistryProfiles_MemberId ON MemberRegistryProfiles(MemberId)",
-            "CREATE UNIQUE INDEX IF NOT EXISTS IX_DepositTerms_AccountId ON DepositTerms(AccountId)", "CREATE UNIQUE INDEX IF NOT EXISTS IX_PayrollRuns_PeriodKey ON PayrollRuns(PeriodKey)",
-            "CREATE UNIQUE INDEX IF NOT EXISTS IX_ChequeBooks_BookNumber ON ChequeBooks(BookNumber)", "CREATE UNIQUE INDEX IF NOT EXISTS IX_ExternalPaymentInstructions_Reference ON ExternalPaymentInstructions(Reference)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_Branches_Code ON Branches(Code)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_ChartOfAccounts_Code ON ChartOfAccounts(Code)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_JournalEntries_Reference ON JournalEntries(Reference)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_MemberRegistryProfiles_MemberId ON MemberRegistryProfiles(MemberId)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_DepositTerms_AccountId ON DepositTerms(AccountId)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_PayrollRuns_PeriodKey ON PayrollRuns(PeriodKey)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_ChequeBooks_BookNumber ON ChequeBooks(BookNumber)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_ExternalPaymentInstructions_Reference ON ExternalPaymentInstructions(Reference)",
             "CREATE UNIQUE INDEX IF NOT EXISTS IX_ChequePayments_AccountId_ChequeNumber ON ChequePayments(AccountId, ChequeNumber)",
-            "CREATE UNIQUE INDEX IF NOT EXISTS IX_InvestmentHoldings_InvestmentNumber ON InvestmentHoldings(InvestmentNumber)"
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_InvestmentHoldings_InvestmentNumber ON InvestmentHoldings(InvestmentNumber)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_LoanInstallments_LoanId_InstallmentNumber ON LoanInstallments(LoanId, InstallmentNumber)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_AgentCommissions_EmployeeId_PeriodKey ON AgentCommissions(EmployeeId, PeriodKey)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_ShareDividends_FinancialYear ON ShareDividends(FinancialYear)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS IX_ShareDividendPayments_ShareDividendId_MemberId ON ShareDividendPayments(ShareDividendId, MemberId)",
+            // Performance indexes for hot queries and foreign-key lookups
+            "CREATE INDEX IF NOT EXISTS IX_JournalLines_JournalEntryId ON JournalLines(JournalEntryId)",
+            "CREATE INDEX IF NOT EXISTS IX_JournalLines_ChartOfAccountId ON JournalLines(ChartOfAccountId)",
+            "CREATE INDEX IF NOT EXISTS IX_JournalLines_BranchId ON JournalLines(BranchId)",
+            "CREATE INDEX IF NOT EXISTS IX_JournalEntries_PostingDate ON JournalEntries(PostingDate)",
+            "CREATE INDEX IF NOT EXISTS IX_JournalEntries_SourceType_SourceId ON JournalEntries(SourceType, SourceId)",
+            "CREATE INDEX IF NOT EXISTS IX_BankingTransactions_CreatedAt ON BankingTransactions(CreatedAt)",
+            "CREATE INDEX IF NOT EXISTS IX_BankingTransactions_FromAccountId ON BankingTransactions(FromAccountId)",
+            "CREATE INDEX IF NOT EXISTS IX_BankingTransactions_ToAccountId ON BankingTransactions(ToAccountId)",
+            "CREATE INDEX IF NOT EXISTS IX_BankingTransactions_MemberId ON BankingTransactions(MemberId)",
+            "CREATE INDEX IF NOT EXISTS IX_LedgerEntries_AccountId ON LedgerEntries(AccountId)",
+            "CREATE INDEX IF NOT EXISTS IX_LedgerEntries_CreatedAt ON LedgerEntries(CreatedAt)",
+            "CREATE INDEX IF NOT EXISTS IX_LoanInstallments_LoanId_DueDate_Status ON LoanInstallments(LoanId, DueDate, Status)",
+            "CREATE INDEX IF NOT EXISTS IX_StandingInstructions_IsActive_NextRunAt ON StandingInstructions(IsActive, NextRunAt)",
+            "CREATE INDEX IF NOT EXISTS IX_AuditLogs_CreatedAt ON AuditLogs(CreatedAt)",
+            "CREATE INDEX IF NOT EXISTS IX_ChequeBooks_AccountId_Status ON ChequeBooks(AccountId, Status)",
+            "CREATE INDEX IF NOT EXISTS IX_ChequeStopPayments_AccountId_ChequeNumber_Status ON ChequeStopPayments(AccountId, ChequeNumber, Status)"
         };
-        foreach (var statement in ddl) await db.Database.ExecuteSqlRawAsync(statement);
+        foreach (var statement in ddl)
+            await db.Database.ExecuteSqlRawAsync(statement);
     }
 
     private static async Task EnsureUserAsync(UserManager<ApplicationUser> users, string email, string password, string name, string role)
